@@ -1,0 +1,1 @@
+@if (auth()->user()?->can('rsvp.invite') && auth()->user()?->can('users.view'))<th scope="col"><input type="checkbox" data-rsvp-select-all aria-label="{{ __('cheft-rsvp::ui.select') }}"> {{ __('cheft-rsvp::ui.select') }}</th>@endcan

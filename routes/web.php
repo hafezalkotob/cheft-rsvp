@@ -1,0 +1,49 @@
+<?php
+
+use App\Http\Middleware\RedirectRestrictedUser;
+use Hafezalkotob\CheftRsvp\Http\Controllers\AdminController;
+use Hafezalkotob\CheftRsvp\Http\Controllers\GuestController;
+use Hafezalkotob\CheftRsvp\Http\Controllers\ReceptionController;
+use Hafezalkotob\CheftRsvp\Http\Controllers\SettingsController;
+use Hafezalkotob\CheftRsvp\Http\Middleware\PrivateResponse;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(function () {
+    Route::prefix('i/{token}')->where(['token' => '[a-zA-Z0-9]{12}'])->name('guest.')->group(function () {
+        Route::get('/', [GuestController::class, 'show'])->name('show');
+        Route::get('/qr', [GuestController::class, 'qr'])->name('qr');
+        Route::post('/login', [GuestController::class, 'login'])->middleware('throttle:10,1')->name('login');
+        Route::post('/reserve', [GuestController::class, 'reserve'])->middleware('throttle:15,1')->name('reserve');
+        Route::post('/cancel', [GuestController::class, 'cancel'])->middleware('throttle:15,1')->name('cancel');
+    });
+    Route::middleware(['auth', RedirectRestrictedUser::class])->group(function () {
+        Route::get('/my-account/rsvp', [GuestController::class, 'mine'])->name('mine');
+        Route::post('/my-account/rsvp/{invitation}', [GuestController::class, 'open'])->name('mine.open');
+        Route::put('/panel/settings/rsvp', [SettingsController::class, 'update'])->middleware(['can:settings.rsvp.update', 'can:access.manage'])->name('settings.update');
+        Route::prefix('panel/rsvp')->name('admin.')->group(function () {
+            Route::middleware('can:rsvp.manage')->group(function () {
+                Route::get('/', [AdminController::class, 'index'])->name('index');
+                Route::get('/create', [AdminController::class, 'create'])->name('create');
+                Route::post('/events', [AdminController::class, 'save'])->name('store');
+                Route::get('/events/{event}', [AdminController::class, 'show'])->name('show');
+                Route::get('/events/{event}/edit', [AdminController::class, 'edit'])->name('edit');
+                Route::put('/events/{event}', [AdminController::class, 'save'])->name('update');
+                Route::post('/events/{event}/slots', [AdminController::class, 'slot'])->name('slots.store');
+                Route::put('/events/{event}/slots/{slot}', [AdminController::class, 'slot'])->name('slots.update');
+            });
+            Route::get('/reports', [AdminController::class, 'index'])->middleware('can:rsvp.report')->name('reports');
+            Route::get('/users', [AdminController::class, 'users'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('users');
+            Route::post('/invitations', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('invite');
+            Route::post('/invitations/{invitation}/resend', [AdminController::class, 'resend'])->middleware(['can:rsvp.invite', 'throttle:20,1'])->name('resend');
+            Route::get('/events/{event}/report', [AdminController::class, 'report'])->middleware('can:rsvp.report')->name('report');
+        });
+        Route::prefix('reception/rsvp')->name('reception.')->middleware('can:rsvp.checkin')->group(function () {
+            Route::get('/', [ReceptionController::class, 'index'])->name('index');
+            Route::post('/lookup', [ReceptionController::class, 'lookup'])->middleware('throttle:30,1')->name('lookup');
+            Route::get('/verify', [ReceptionController::class, 'code'])->name('code');
+            Route::post('/verify', [ReceptionController::class, 'verify'])->middleware('throttle:30,1')->name('verify');
+            Route::get('/guests/{invitation}', [ReceptionController::class, 'guest'])->name('guest');
+            Route::post('/guests/{invitation}', [ReceptionController::class, 'checkin'])->name('checkin');
+        });
+    });
+});
