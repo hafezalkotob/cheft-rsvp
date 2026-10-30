@@ -204,6 +204,7 @@ final class AdminController
                 $r->filled('role'),
                 fn ($q) => $q->where('role_id', $r->integer('role'))
             )
+            ->with('identityProfile')
             ->orderBy('id')
             ->paginate(30)
             ->withQueryString();
@@ -242,6 +243,7 @@ final class AdminController
 
             $users = User::whereIn('id', $d['user_ids'])
                 ->whereNull('restricted_at')
+                ->with('identityProfile')
                 ->get();
 
             if ($users->count() !== count($d['user_ids'])) {
@@ -260,9 +262,7 @@ final class AdminController
                     ],
                     [
                         'mobile' => $u->mobile,
-                        'guest_name' => $u->name
-                            ?: trim($u->first_name.' '.$u->last_name)
-                            ?: $u->mobile,
+                        'guest_name' => $u->displayName(),
                         'token' => $this->newInvitationToken(),
                         'card_token' => Str::random(64),
                         'code' => 'R'.strtoupper(

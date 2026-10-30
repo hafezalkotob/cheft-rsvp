@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\MobileNumber;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
 use Hafezalkotob\CheftRsvp\Jobs\SendMessage;
 use Hafezalkotob\CheftRsvp\Models\Challenge;
@@ -653,7 +654,7 @@ final class RsvpTest extends TestCase
     public function test_account_links_and_settings_assignments_preserve_other_permissions(): void
     {
         $admin = $this->makeUser(Role::SUPER_ADMIN);
-        $staff = $this->staff('users.view');
+        $staff = $this->staff('users.view', 'profile.access');
         $invitation = $this->inviteFixture(
             $this->eventFixture(),
             $staff
@@ -669,10 +670,11 @@ final class RsvpTest extends TestCase
         $this->assertTrue($staff->fresh()->hasPermission('rsvp.checkin'));
 
         $this->actingAs($staff)
-            ->get(route('account.profile'))
+            ->get(route('panel.profile'))
             ->assertOk();
 
-        $this->get(route('rsvp.mine'))->assertOk();
+        $this->get(route('rsvp.mine'))->assertRedirect(route('panel.profile', ['tab' => 'rsvp']));
+        $this->get(route('panel.profile', ['tab' => 'rsvp']))->assertOk();
 
         $this->post(route('rsvp.mine.open', $invitation))
             ->assertRedirect(
@@ -884,5 +886,92 @@ final class RsvpTest extends TestCase
                 route('rsvp.reception.guest', $invitation)
             );
         }
+    }
+
+    public function test_invitations_are_a_private_tab_in_the_current_profile(): void
+    {
+        $owner = $this->makeUser();
+        $own = $this->inviteFixture($this->eventFixture(['title' => 'Own invitation']), $owner);
+        $other = $this->inviteFixture($this->eventFixture(['title' => 'Private other invitation']));
+        $this->actingAs($owner)->get(route('panel.profile'))->assertOk()->assertSee('tab=rsvp', false);
+        $this->get(route('panel.profile', ['tab' => 'rsvp']))->assertOk()
+            ->assertSee('Own invitation')->assertDontSee('Private other invitation')
+            ->assertSee(route('rsvp.mine.open', $own), false);
+        $this->post(route('rsvp.mine.open', $other))->assertForbidden();
+    }
+
+    public function test_current_and_saved_invitation_links_redirect_into_the_profile_tab(): void
+    {
+        $owner = $this->makeUser();
+        $this->actingAs($owner)->get(route('rsvp.mine'))->assertRedirect(route('panel.profile', ['tab' => 'rsvp']));
+        $this->get('/my-account/rsvp')->assertRedirect(route('panel.profile', ['tab' => 'rsvp']));
+        $this->assertSame(url('/panel/rsvp/invitations'), route('rsvp.mine'));
+        $invitation = $this->inviteFixture($this->eventFixture(), $owner);
+        $this->post('/my-account/rsvp/'.$invitation->id)->assertRedirect(route('rsvp.guest.show', $invitation->token));
+    }
+
+    public function test_profile_permission_and_subject_ownership_also_protect_the_module_tab(): void
+    {
+        $staff = $this->staff('dashboard.view');
+        $this->actingAs($staff)->get(route('rsvp.mine'))->assertForbidden();
+        $this->get('/my-account/rsvp')->assertForbidden();
+        $this->get(route('panel.profile', ['tab' => 'rsvp']))->assertForbidden();
+        $owner = $this->makeUser();
+        $admin = $this->makeUser(Role::SUPER_ADMIN);
+        $this->actingAs($admin)->get(route('panel.users.edit', ['user' => $owner->id]))->assertOk()->assertDontSee('tab=rsvp', false);
+        $this->get(route('panel.users.edit', ['user' => $owner->id, 'tab' => 'rsvp']))->assertNotFound();
+    }
+
+    public function test_guest_account_links_use_the_current_profile_for_both_the_owner_and_a_different_account(): void
+    {
+        $owner = $this->makeUser();
+        $invitation = $this->inviteFixture($this->eventFixture(), $owner);
+        $this->actingAs($owner)->get(route('rsvp.guest.show', $invitation->token))->assertOk()
+            ->assertSee('href="'.route('panel.profile').'"', false);
+        $this->actingAs($this->makeUser())->get(route('rsvp.guest.show', $invitation->token))->assertOk()
+            ->assertSee(__('cheft-rsvp::ui.invitation_account_mismatch'))
+            ->assertSee('href="'.route('panel.profile', ['tab' => 'rsvp']).'"', false);
+    }
+
+    public function test_invitation_names_and_displayed_mobiles_follow_the_core_account_presenters(): void
+    {
+        $admin = $this->makeUser(Role::SUPER_ADMIN);
+        $owner = $this->makeUser(attributes: ['name' => null, 'first_name' => 'پارسا', 'last_name' => 'آزمایشی']);
+        $event = $this->eventFixture();
+        $this->actingAs($admin)->post(route('rsvp.admin.invite'), ['event_id' => $event->id, 'user_ids' => [$owner->id]])
+            ->assertSessionHasNoErrors();
+        $invitation = Invitation::where('user_id', $owner->id)->firstOrFail();
+        $this->assertSame('پارسا آزمایشی', $invitation->guest_name);
+        $this->assertSame($owner->mobile, $invitation->mobile);
+        $html = $this->get(route('rsvp.admin.users', ['q' => $owner->mobile]))->assertOk()
+            ->assertSee('پارسا آزمایشی')->getContent();
+        $document = new \DOMDocument;
+        @$document->loadHTML($html);
+        $cells = (new \DOMXPath($document))->query('//table/tbody/tr/td[last()]/bdi');
+        $this->assertSame(1, $cells->length);
+        $this->assertSame(MobileNumber::display($owner->mobile), trim($cells->item(0)->textContent));
+        $this->get(route('rsvp.admin.report', $event))->assertOk()
+            ->assertSee(MobileNumber::display($owner->mobile))->assertDontSee($owner->mobile);
+    }
+
+    public function test_username_fallback_keeps_shared_latin_semantics_in_the_invitation_user_list(): void
+    {
+        $owner = $this->makeUser(attributes: ['name' => null, 'mobile' => null, 'username' => 'guest_123']);
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN))->get(route('rsvp.admin.users', ['q' => $owner->username]))->assertOk()
+            ->assertSee('class="ui-username"', false)->assertSee('lang="en"', false)->assertSee('guest_123');
+    }
+
+    public function test_invitation_pagination_keeps_the_profile_tab_and_cannot_include_other_accounts(): void
+    {
+        $owner = $this->makeUser();
+        for ($index = 0; $index < 21; $index++) {
+            $this->inviteFixture($this->eventFixture(['title' => 'Own event '.$index]), $owner);
+        }
+        $this->inviteFixture($this->eventFixture(['title' => 'Unrelated event']));
+        $this->actingAs($owner)->get(route('panel.profile', ['tab' => 'rsvp']))->assertOk()
+            ->assertViewHas('sectionData', fn ($data) => $data['invitations']->total() === 21)
+            ->assertSee('tab=rsvp&amp;page=2', false)->assertDontSee('Unrelated event');
+        $this->get(route('panel.profile', ['tab' => 'rsvp', 'page' => 2]))->assertOk()
+            ->assertViewHas('sectionData', fn ($data) => $data['invitations']->count() === 1)->assertDontSee('Unrelated event');
     }
 }

@@ -8,7 +8,7 @@
         class="rsvp-reception"
     >
         <p>
-            <bdi dir="ltr">{{ $invitation->mobile }}</bdi>
+            <bdi dir="ltr">{{ \App\Support\MobileNumber::display($invitation->mobile) }}</bdi>
             ·
             <bdi dir="ltr">{{ $invitation->code }}</bdi>
         </p>

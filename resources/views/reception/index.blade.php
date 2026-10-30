@@ -123,12 +123,12 @@
 
 @push('scripts')
     <script
-        src="{{ asset('vendor/cheft-rsvp/jsQR.js') }}"
+        src="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/jsQR.js') }}"
         defer
     ></script>
 
     <script
-        src="{{ asset('vendor/cheft-rsvp/reception.js') }}"
+        src="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/reception.js') }}"
         defer
     ></script>
 @endpush

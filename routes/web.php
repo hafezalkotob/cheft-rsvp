@@ -17,8 +17,13 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
         Route::post('/cancel', [GuestController::class, 'cancel'])->middleware('throttle:15,1')->name('cancel');
     });
     Route::middleware(['auth', RedirectRestrictedUser::class])->group(function () {
-        Route::get('/my-account/rsvp', [GuestController::class, 'mine'])->name('mine');
-        Route::post('/my-account/rsvp/{invitation}', [GuestController::class, 'open'])->name('mine.open');
+        Route::middleware('can:profile.access')->group(function () {
+            Route::get('/panel/rsvp/invitations', [GuestController::class, 'mine'])->name('mine');
+            Route::post('/panel/rsvp/invitations/{invitation}/open', [GuestController::class, 'open'])->name('mine.open');
+            // Keep saved links and previously rendered forms on the same ownership checks.
+            Route::get('/my-account/rsvp', [GuestController::class, 'mine'])->name('legacy.mine');
+            Route::post('/my-account/rsvp/{invitation}', [GuestController::class, 'open'])->name('legacy.mine.open');
+        });
         Route::put('/panel/settings/rsvp', [SettingsController::class, 'update'])->middleware(['can:settings.rsvp.update', 'can:access.manage'])->name('settings.update');
         Route::prefix('panel/rsvp')->name('admin.')->group(function () {
             Route::middleware('can:rsvp.manage')->group(function () {

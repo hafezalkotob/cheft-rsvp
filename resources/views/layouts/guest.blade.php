@@ -12,11 +12,11 @@
 
     <title>@yield('title', __('cheft-rsvp::ui.title'))</title>
 
-    <x-ui-assets area="account" />
+    <x-ui-assets area="public" />
 
     <link
         rel="stylesheet"
-        href="{{ asset('vendor/cheft-rsvp/rsvp.css') }}"
+        href="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/rsvp.css') }}"
     >
 
     @stack('styles')
@@ -31,14 +31,14 @@
                 id="rsvp-locale"
                 variant="panel"
             />
-            @auth
+            @can('profile.access')
                 <x-ui.button
-                    :href="url('/my-account')"
+                    :href="route('panel.profile')"
                     variant="secondary"
                 >
                     {{ __('cheft-rsvp::ui.back_to_account') }}
                 </x-ui.button>
-            @endauth
+            @endcan
         </div>
 
         @include('cheft-rsvp::partials.alerts')
@@ -47,7 +47,7 @@
     </main>
 
     <script
-        src="{{ asset('vendor/cheft-rsvp/guest.js') }}"
+        src="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/guest.js') }}"
         defer
     ></script>
 

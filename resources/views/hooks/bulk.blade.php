@@ -59,17 +59,19 @@
     @endcan
 @endcan
 
-@once
+@once('cheft-rsvp-styles')
     @push('styles')
         <link
             rel="stylesheet"
-            href="{{ asset('vendor/cheft-rsvp/rsvp.css') }}"
+            href="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/rsvp.css') }}"
         >
     @endpush
+@endonce
 
+@once('cheft-rsvp-bulk-script')
     @push('scripts')
         <script
-            src="{{ asset('vendor/cheft-rsvp/bulk.js') }}"
+            src="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/bulk.js') }}"
             defer
         ></script>
     @endpush

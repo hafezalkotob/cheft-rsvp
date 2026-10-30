@@ -90,7 +90,7 @@
                     <td>
                         {{ $invitation->guest_name }}
                         <br>
-                        <bdi dir="ltr">{{ $invitation->mobile }}</bdi>
+                        <bdi dir="ltr">{{ \App\Support\MobileNumber::display($invitation->mobile) }}</bdi>
                         <br>
                         <bdi dir="ltr">{{ $invitation->code }}</bdi>
                     </td>
@@ -132,7 +132,7 @@
                     </td>
 
                     <td>
-                        <div class="ui-row-actions">
+                        <x-ui.row-actions>
                             @can('rsvp.invite')
                                 <form
                                     method="POST"
@@ -140,12 +140,12 @@
                                 >
                                     @csrf
 
-                                    <button type="submit" class="ui-row-action">
+                                    <x-ui.row-action type="submit" icon="send">
                                         {{ __('cheft-rsvp::ui.resend') }}
-                                    </button>
+                                    </x-ui.row-action>
                                 </form>
                             @endcan
-                        </div>
+                        </x-ui.row-actions>
                     </td>
                 </tr>
             @empty

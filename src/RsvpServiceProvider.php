@@ -5,7 +5,9 @@ namespace Hafezalkotob\CheftRsvp;
 use App\Models\User;
 use App\Support\ModuleRegistry;
 use App\Support\SettingsTabRegistry;
+use App\Support\UserProfileTabRegistry;
 use Hafezalkotob\CheftRsvp\Cheft\CheftSms;
+use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
 use Hafezalkotob\CheftRsvp\Cheft\SettingsData;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
 use Illuminate\Support\Facades\Gate;
@@ -33,6 +35,7 @@ final class RsvpServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        app(UserProfileTabRegistry::class)->register('rsvp', InvitationsTab::class);
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'cheft-rsvp');
         $this->loadTranslationsFrom(__DIR__.'/../lang', 'cheft-rsvp');
@@ -90,20 +93,6 @@ final class RsvpServiceProvider extends ServiceProvider
                                 'permission' => 'rsvp.checkin',
                             ],
                         ],
-                    ],
-                    [
-                        'area' => 'account',
-                        'label' => 'cheft-rsvp::ui.my_invitations',
-                        'route' => 'rsvp.mine',
-                        'active' => 'rsvp.mine*',
-                        'permission' => null,
-                    ],
-                    [
-                        'area' => 'account',
-                        'label' => 'cheft-rsvp::ui.reception',
-                        'route' => 'rsvp.reception.index',
-                        'active' => 'rsvp.reception.*',
-                        'permission' => 'rsvp.checkin',
                     ],
                 ],
             ]);

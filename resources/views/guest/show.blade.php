@@ -36,12 +36,14 @@
                     {{ __('cheft-rsvp::ui.invitation_account_mismatch') }}
                 </x-ui.alert>
 
+                @can('profile.access')
                 <x-ui.button
-                    :href="route('account.home')"
+                    :href="route('panel.profile', ['tab' => 'rsvp'])"
                     variant="secondary"
                 >
                     {{ __('cheft-rsvp::ui.back_to_account') }}
                 </x-ui.button>
+                @endcan
             @endguest
         @else
 

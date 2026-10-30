@@ -50,25 +50,23 @@
                     <td>{{ $event->invitations_count }}</td>
 
                     <td>
-                        <div class="ui-row-actions">
+                        <x-ui.row-actions>
                             @can('rsvp.manage')
-                                <a
-                                    class="ui-row-action"
+                                <x-ui.row-action icon="settings"
                                     href="{{ route('rsvp.admin.show', $event) }}"
                                 >
                                     {{ __('cheft-rsvp::ui.manage') }}
-                                </a>
+                                </x-ui.row-action>
                             @endcan
 
                             @can('rsvp.report')
-                                <a
-                                    class="ui-row-action"
+                                <x-ui.row-action icon="chart" :aria-label="__('cheft-rsvp::ui.report')"
                                     href="{{ route('rsvp.admin.report', $event) }}"
                                 >
-                                    {{ __('cheft-rsvp::ui.report') }}
-                                </a>
+                                    {{ __('ui.actions.report') }}
+                                </x-ui.row-action>
                             @endcan
-                        </div>
+                        </x-ui.row-actions>
                     </td>
                 </tr>
             @empty

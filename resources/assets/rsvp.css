@@ -1,6 +1,4 @@
-.rsvp,
-.rsvp-my-invitations,
-.rsvp-profile-section {
+.rsvp {
     --rsvp-green: var(--color-text);
     --rsvp-border: var(--color-border-soft);
 }
@@ -278,27 +276,6 @@
 
 .rsvp-report-hint {
     margin-block-start: 1rem;
-}
-
-.rsvp-my-invitations {
-    display: grid;
-    gap: 1rem;
-}
-
-.rsvp-invitation-item {
-    min-width: 0;
-    padding: 1.25rem;
-    border: 1px solid var(--color-border-soft);
-    border-radius: var(--control-radius);
-    background: var(--color-surface);
-}
-
-.rsvp-invitation-item h2 {
-    margin-block-start: 0;
-}
-
-.rsvp-profile-section {
-    margin-block-start: 1.5rem;
 }
 
 .rsvp-reception-form {

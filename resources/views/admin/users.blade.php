@@ -76,13 +76,11 @@
                     @include('cheft-rsvp::hooks.select-cell')
 
                     <td>
-                        {{ $user->name
-                            ?: trim($user->first_name.' '.$user->last_name)
-                            ?: __('users.no_name') }}
+                        <x-ui.user-name :user="$user" />
                     </td>
 
                     <td>
-                        <bdi dir="ltr">{{ $user->mobile }}</bdi>
+                        <bdi dir="ltr">{{ \App\Support\MobileNumber::display($user->mobile) }}</bdi>
                     </td>
                 </tr>
             @empty

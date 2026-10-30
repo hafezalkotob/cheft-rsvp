@@ -141,18 +141,11 @@ final class GuestController
         ]);
     }
 
-    public function mine(Request $request): View
+    public function mine(Request $request): RedirectResponse
     {
-        return view('cheft-rsvp::guest.mine', [
-            'invitations' => Invitation::with(
-                'event',
-                'slot',
-                'checkin'
-            )
-                ->where('user_id', $request->user()->id)
-                ->latest()
-                ->paginate(20),
-        ]);
+        abort_unless($request->user()->can('profile.access'), 403);
+
+        return redirect()->route('panel.profile', ['tab' => 'rsvp']);
     }
 
     public function open(
