@@ -39,7 +39,7 @@ final class RsvpServiceProvider extends ServiceProvider
     public function boot(): void
     {
         ClubLevel::deleting(function ($level): void {
-            if (Slot::where('club_level_id', $level->id)->exists()) {
+            if (Slot::whereHas('clubLevels', fn ($levels) => $levels->where('club_levels.id', $level->id))->exists()) {
                 throw ValidationException::withMessages(['level' => __('cheft-rsvp::ui.level_in_use_by_slots')]);
             }
         });
@@ -79,15 +79,10 @@ final class RsvpServiceProvider extends ServiceProvider
                                     'rsvp.admin.create',
                                     'rsvp.admin.edit',
                                     'rsvp.admin.show',
+                                    'rsvp.admin.report',
                                     'rsvp.admin.event.users',
                                 ],
                                 'permission' => 'rsvp.manage',
-                            ],
-                            [
-                                'label' => 'cheft-rsvp::ui.reports',
-                                'route' => 'rsvp.admin.reports',
-                                'active' => 'rsvp.admin.report*',
-                                'permission' => 'rsvp.report',
                             ],
                             [
                                 'label' => 'cheft-rsvp::ui.reception',

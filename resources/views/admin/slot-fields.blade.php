@@ -2,7 +2,10 @@
     $slotSuffix = $slot?->id ?? 'new';
 
     $lockedAudience = $slot && ($slot->has_booking_history || $slot->reserved || $slot->invitations_count || $slot->checkins_count);
-    $levelValue = $lockedAudience ? $slot->club_level_id : ($isOldSlotForm ? old('club_level_id', $slot?->club_level_id) : $slot?->club_level_id);
+    $savedIds = $slot ? $slot->clubLevels->modelKeys() : [];
+    $selectedIds = $lockedAudience ? $savedIds : ($isOldSlotForm ? old('club_level_ids', []) : $savedIds);
+    $selectedIds = is_array($selectedIds) ? array_map('intval', $selectedIds) : [];
+    $audienceOptions = $clubLevels->merge($slot?->clubLevels ?? collect())->unique('id');
     $enabled = $isOldSlotForm
         ? (string) old('enabled', '0') === '1'
         : ($slot?->enabled ?? true);
@@ -34,14 +37,8 @@
         :show-error="$isOldSlotForm"
         required
     />
-    @if($lockedAudience)<input type="hidden" name="club_level_id" value="{{ $slot->club_level_id }}">@endif
-    <x-ui.select :id="'club-level-'.$slotSuffix" name="club_level_id" :label="__('cheft-rsvp::ui.slot_level')" :disabled="$lockedAudience" :show-error="$isOldSlotForm">
-        <option value="">{{ __('cheft-rsvp::ui.all_levels') }}</option>
-        @if($slot?->clubLevel && ! $clubLevels->contains('id', $slot->club_level_id))
-            <option value="{{ $slot->club_level_id }}" selected>{{ $slot->clubLevel->title() }}</option>
-        @endif
-        @foreach($clubLevels as $level)<option value="{{ $level->id }}" @selected((string) $levelValue === (string) $level->id)>{{ $level->title() }}</option>@endforeach
-    </x-ui.select>
+
+    <x-ui.multi-select :id="'slot-levels-'.$slotSuffix" name="club_level_ids[]" :label="__('cheft-rsvp::ui.slot_level')" :options="$audienceOptions->map(fn ($level) => ['value' => $level->id, 'label' => $level->title()])->all()" :selected="$selectedIds" :empty-label="__('cheft-rsvp::ui.all_levels')" :disabled="$lockedAudience" />
 </div>
 @if($lockedAudience)<p class="field-hint">{{ __('cheft-rsvp::ui.slot_history_hint') }}</p>@endif
 

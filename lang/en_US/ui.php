@@ -1,6 +1,42 @@
 <?php
 
 return [
+    'companion_list' => 'Companions',
+    'attendance_card_title' => 'Attendance card for :event',
+    'ticket_holder_with_companions' => ':name and companions',
+    'reception_phone_before' => 'On the event day, a text message will be sent during check-in to',
+    'reception_phone_after' => 'Please bring the phone that receives this message.',
+
+    'slot_label_single' => ':date — :start to :end',
+    'slot_label_multi' => ':start_date at :start — :end_date at :end',
+
+    'has_companions' => 'I am bringing companions',
+    'guest_first_name' => 'First name',
+    'guest_last_name' => 'Last name',
+    'guest_phone' => 'Contact number',
+    'add_companion' => 'Add companion',
+    'remove_companion' => 'Remove companion',
+    'companion_maximum' => 'Maximum companions allowed: :count',
+    'companion_details_required' => 'Complete the details of every companion in step two.',
+    'companion_javascript' => 'Enable JavaScript to add or edit companions.',
+    'invitation_response' => 'Respond to invitation',
+
+    'response_summary' => 'Your response summary',
+    'decline_thanks' => 'Thank you for responding to the invitation.',
+    'edit_response' => 'Edit',
+    'response_steps' => 'Invitation response steps',
+    'invitation_step' => 'Invitation',
+    'companions_step' => 'Companions',
+    'slot_step' => 'Attendance time',
+    'default_invitation_text' => 'You are invited to attend this event.',
+    'continue_hint' => 'To confirm your attendance, select Continue.',
+    'continue' => 'Continue',
+    'final_submit' => 'Submit response',
+
+    'response_status' => 'Response status',
+    'respond_invitation' => 'Respond to invitation',
+
+    'multiple_levels_hint' => 'Select multiple levels. With no levels selected, this slot is available to everyone.',
     'loading_users' => 'Loading users…',
     'retry_users' => 'Load more users',
 
@@ -16,7 +52,7 @@ return [
     'selection_only' => 'Adding users here does not send SMS.',
 
     'manage_slots' => 'Manage time slots',
-    'slot_level' => 'Customer club level',
+    'slot_level' => 'Customer club levels',
     'all_levels' => 'All',
     'edit_slot' => 'Edit time slot',
     'delete_slot' => 'Delete time slot',
@@ -116,8 +152,7 @@ return [
     'verify' => 'Verify code',
     'pass' => 'Admission pass',
     'qr' => 'Admission QR code',
-    'print' => 'Print / save card as PDF',
-    'card_hint' => 'Save or screenshot your pass. Bring the phone that receives your verification SMS.',
+    'print' => 'Print and save card',
     'choose_or_edit' => 'Choose or change your time',
     'slot_hint' => 'Choose companion count, then an available slot.',
     'remaining' => 'Available places',

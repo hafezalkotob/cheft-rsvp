@@ -4,18 +4,21 @@ namespace Hafezalkotob\CheftRsvp\Http\Controllers;
 
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\SvgWriter;
+use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
+use Hafezalkotob\CheftRsvp\Services\CompanionDetails;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 final class GuestController
 {
     private function invitation(string $token): Invitation
     {
-        return Invitation::with('event', 'slot', 'checkin', 'user')
+        return Invitation::with('event', 'slot', 'checkin', 'user', 'user.identityProfile', 'user.correspondenceProfile', 'guests')
             ->where('token', $token)
             ->firstOrFail();
     }
@@ -61,9 +64,47 @@ final class GuestController
                 $user->mobile
             );
 
+        $answered = $invitation->response !== 'pending';
+        $step = 1;
+        $editing = false;
+        $companions = (int) $invitation->companions;
+        if ($verified) {
+            $query = $request->validate([
+                'step' => 'nullable|integer|between:1,3',
+                'edit' => 'nullable|in:1',
+            ]);
+            $editing = $answered && ($request->boolean('edit') || old('_rsvp_wizard') === $invitation->token);
+            $step = old('_rsvp_wizard') === $invitation->token ? 3 : (int) ($query['step'] ?? 1);
+            $draft = $request->session()->get($this->draftKey($invitation));
+            $guestRows = is_array($draft) ? $draft : $invitation->guests->map->only(['first_name', 'last_name', 'phone'])->all();
+            $companions = is_array($draft) ? count($draft) : (int) $invitation->companions;
+            $hasCompanions = $companions > 0;
+            if (old('_guest_form') === $invitation->token) {
+                $guestRows = is_array(old('guests')) ? array_slice(array_values(array_filter(old('guests'), 'is_array')), 0, 20) : [];
+                $hasCompanions = (string) old('has_companions', '0') === '1';
+            }
+            if (! $guestRows && $hasCompanions) {
+                $guestRows = array_fill(0, min(20, max(1, $companions)), ['first_name' => '', 'last_name' => '', 'phone' => '']);
+            }
+        }
+        $deadline = $invitation->confirmed_at
+            ? ($invitation->event->change_deadline ?? $invitation->event->response_deadline)
+            : $invitation->event->response_deadline;
+        $editable = $verified && ! $invitation->checkin && $invitation->event->status === 'published'
+            && (! $deadline || $deadline->isFuture())
+            && ! ($invitation->response === 'confirmed' && $invitation->slot && now()->gte($invitation->slot->starts_at));
+
+        $canCancel = $verified && $invitation->response === 'confirmed' && ! $invitation->checkin
+            && $invitation->event->status === 'published' && (! $deadline || $deadline->isFuture())
+            && $invitation->slot && now()->lt($invitation->slot->ends_at);
+        $cancelUntil = $canCancel ? ($deadline && $deadline->lt($invitation->slot->ends_at) ? $deadline : $invitation->slot->ends_at) : null;
+        $editing = $editing && $editable;
+
         return view('cheft-rsvp::guest.show', [
             'invitation' => $invitation,
             'verified' => $verified,
+            'answered' => $answered, 'editing' => $editing, 'step' => $step, 'companions' => $companions, 'editable' => $editable, 'canCancel' => $canCancel, 'cancelUntil' => $cancelUntil,
+            'guestRows' => $guestRows ?? [], 'hasCompanions' => $hasCompanions ?? false,
             'slots' => $verified
                 ? $invitation->event->slots()
                     ->where('enabled', true)
@@ -72,6 +113,27 @@ final class GuestController
                     ->get()
                 : collect(),
         ]);
+    }
+
+    private function draftKey(Invitation $invitation): string
+    {
+        return 'rsvp.guests.'.$invitation->user_id.'.'.$invitation->id;
+    }
+
+    public function companions(Request $request, string $token, CompanionDetails $details): RedirectResponse
+    {
+        $invitation = $this->invitation($token);
+        $this->authorizeOwner($request, $invitation);
+        app(Reservations::class)->assertEditable($invitation, $invitation->event);
+        try {
+            $rows = $details->validate($request->all(), (int) $invitation->event->max_companions);
+        } catch (ValidationException $exception) {
+            $exception->redirectTo(route('rsvp.guest.show', array_filter([$token, 'step' => 2, 'edit' => $invitation->response !== 'pending' ? 1 : null], fn ($value) => $value !== null)));
+            throw $exception;
+        }
+        $request->session()->put($this->draftKey($invitation), $rows);
+
+        return redirect()->route('rsvp.guest.show', array_filter([$token, 'step' => 3, 'edit' => $invitation->response !== 'pending' ? 1 : null], fn ($v) => $v !== null));
     }
 
     public function reserve(
@@ -88,11 +150,19 @@ final class GuestController
             'companions' => 'required|integer|min:0|max:20',
         ]);
 
+        $rows = app(CompanionDetails::class)->validate($request->all(), (int) $invitation->event->max_companions);
+        if (count($rows) !== (int) $data['companions']) {
+            throw ValidationException::withMessages(['guests' => __('cheft-rsvp::ui.companion_details_required')]);
+        }
+
         $service->reserve(
             $invitation,
             (int) $data['slot_id'],
-            (int) $data['companions']
+            count($rows),
+            $rows
         );
+
+        $request->session()->forget($this->draftKey($invitation));
 
         return redirect()
             ->route('rsvp.guest.show', $token)
@@ -112,6 +182,8 @@ final class GuestController
             $invitation,
             $request->boolean('decline')
         );
+
+        $request->session()->forget($this->draftKey($invitation));
 
         return redirect()
             ->route('rsvp.guest.show', $token)
@@ -142,11 +214,13 @@ final class GuestController
         ]);
     }
 
-    public function mine(Request $request): RedirectResponse
+    public function mine(Request $request): View
     {
         abort_unless($request->user()->can('profile.access'), 403);
 
-        return redirect()->route('panel.profile', ['tab' => 'rsvp']);
+        return view('cheft-rsvp::guest.invitations', [
+            'sectionData' => app(InvitationsTab::class)->data($request->user(), $request->user()),
+        ]);
     }
 
     public function open(

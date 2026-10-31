@@ -116,7 +116,7 @@ final class AdminController
     public function show(Event $event): View
     {
         return view('cheft-rsvp::admin.event', [
-            'event' => $event->load(['slots' => fn ($query) => $query->with('clubLevel')->withCount(['invitations', 'checkins'])]),
+            'event' => $event->load(['slots' => fn ($query) => $query->with('clubLevels')->withCount(['invitations', 'checkins'])]),
             'clubLevels' => app(CommunityFeatures::class)->club() ? ClubLevel::where('is_active', true)->orderBy('position')->orderBy('id')->get() : collect(),
         ]);
     }
@@ -135,7 +135,9 @@ final class AdminController
             'ends_at' => 'required|date_format:Y-m-d\TH:i|after:starts_at',
             'capacity' => 'required|integer|min:1|max:1000000',
             'enabled' => 'sometimes|boolean',
-            'club_level_id' => 'nullable|integer|exists:club_levels,id',
+            'club_level_id' => 'prohibited',
+            'club_level_ids' => 'sometimes|array|max:200',
+            'club_level_ids.*' => 'required|integer|distinct|exists:club_levels,id',
         ]);
 
         $d['starts_at'] = CarbonImmutable::parse(
@@ -149,9 +151,11 @@ final class AdminController
         )->utc();
 
         $d['enabled'] = $r->boolean('enabled');
-        $d['club_level_id'] = filled($d['club_level_id'] ?? null) ? (int) $d['club_level_id'] : null;
+        $ids = array_map('intval', $d['club_level_ids'] ?? []);
+        sort($ids);
+        unset($d['club_level_ids']);
 
-        DB::transaction(function () use ($event, $slot, $d) {
+        DB::transaction(function () use ($event, $slot, $d, $ids) {
             Event::query()
                 ->lockForUpdate()
                 ->findOrFail($event->id);
@@ -168,7 +172,7 @@ final class AdminController
                 if (
                     ($s->has_booking_history || $s->reserved || $s->invitations()->exists() || $s->checkins()->exists())
                     && (
-                        (int) $s->club_level_id !== (int) $d['club_level_id']
+                        $s->audienceIds() !== $ids
                         || ! $s->starts_at->equalTo($d['starts_at'])
                         || ! $s->ends_at->equalTo($d['ends_at'])
                     )
@@ -177,10 +181,14 @@ final class AdminController
                 }
             }
 
-            if ($d['club_level_id'] !== null) {
-                $level = ClubLevel::query()->lockForUpdate()->findOrFail($d['club_level_id']);
-                $unchanged = $slot && (int) $slot->club_level_id === $d['club_level_id'];
-                if (! $unchanged && (! $level->is_active || ! app(CommunityFeatures::class)->club())) {
+            $previousIds = $slot ? $s->audienceIds() : [];
+            $levels = ClubLevel::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+            if ($levels->count() !== count($ids)) {
+                Reservations::fail('slot_level_unavailable');
+            }
+            foreach ($levels as $level) {
+                if (! in_array((int) $level->id, $previousIds, true)
+                    && (! $level->is_active || ! app(CommunityFeatures::class)->club())) {
                     Reservations::fail('slot_level_unavailable');
                 }
             }
@@ -188,7 +196,7 @@ final class AdminController
             $overlap = Slot::where('event_id', $event->id)
                 ->where('starts_at', '<', $d['ends_at'])
                 ->where('ends_at', '>', $d['starts_at'])
-                ->when($d['club_level_id'] !== null, fn ($query) => $query->where(fn ($query) => $query->whereNull('club_level_id')->orWhere('club_level_id', $d['club_level_id'])))
+                ->when($ids !== [], fn ($query) => $query->where(fn ($query) => $query->whereDoesntHave('clubLevels')->orWhereHas('clubLevels', fn ($levels) => $levels->whereIn('club_levels.id', $ids))))
                 ->when(
                     $slot,
                     fn ($q) => $q->where('id', '!=', $slot->id)
@@ -202,8 +210,9 @@ final class AdminController
             if ($slot) {
                 $s->update($d);
             } else {
-                $event->slots()->create($d);
+                $s = $event->slots()->create($d);
             }
+            $s->clubLevels()->sync($ids);
         });
 
         return back()->with('status', __('cheft-rsvp::ui.saved'));

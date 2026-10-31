@@ -24,22 +24,7 @@
 
 <body class="rsvp-guest-page">
     <main class="rsvp rsvp-guest">
-        <div class="rsvp-top">
-            <span class="rsvp-brand">RSVP</span>
-
-            <x-locale-switcher
-                id="rsvp-locale"
-                variant="panel"
-            />
-            @can('profile.access')
-                <x-ui.button
-                    :href="route('panel.profile')"
-                    variant="secondary"
-                >
-                    {{ __('cheft-rsvp::ui.back_to_account') }}
-                </x-ui.button>
-            @endcan
-        </div>
+        @include('cheft-rsvp::guest.event-header')
 
         @include('cheft-rsvp::partials.alerts')
 

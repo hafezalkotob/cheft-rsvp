@@ -1,21 +1,29 @@
 @php($invitations = $sectionData['invitations'])
-<div class="ui-detail-sections">
-    @forelse ($invitations as $invitation)
-        <article class="ui-detail-card">
-            <div class="ui-detail-heading ui-detail-heading-actions">
-                <h2 class="ui-detail-title">{{ $invitation->event->title }}</h2>
-                <x-ui.badge :variant="match ($invitation->response) { 'confirmed' => 'success', 'pending' => 'warning', default => 'secondary' }">
-                    {{ __('cheft-rsvp::ui.'.$invitation->response) }}
-                </x-ui.badge>
-            </div>
-            @if($invitation->slot)<p>{{ $invitation->slot->label() }}</p>@endif
-            <form method="POST" action="{{ route('rsvp.mine.open', $invitation) }}" target="_blank" rel="noopener">
-                @csrf
-                <div class="ui-form-actions"><x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.view_card') }}</x-ui.button></div>
-            </form>
-        </article>
+<x-ui.table :caption="__('cheft-rsvp::ui.my_invitations')">
+    <x-slot:head>
+        <tr>
+            <th scope="col">{{ __('cheft-rsvp::ui.event_title') }}</th>
+            <th scope="col">{{ __('cheft-rsvp::ui.venue') }}</th>
+            <th scope="col">{{ __('cheft-rsvp::ui.response_status') }}</th>
+            <th scope="col">{{ __('users.actions') }}</th>
+        </tr>
+    </x-slot:head>
+    @forelse($invitations as $invitation)
+        <tr>
+            <td>{{ $invitation->event->title }}</td>
+            <td>{{ $invitation->event->venue }}</td>
+            <td><x-ui.badge :variant="match ($invitation->response) { 'confirmed' => 'success', 'pending' => 'warning', default => 'secondary' }">{{ __('cheft-rsvp::ui.'.$invitation->response) }}</x-ui.badge></td>
+            <td>
+                <x-ui.row-actions>
+                    <form method="POST" action="{{ route('rsvp.mine.open', $invitation) }}">
+                        @csrf
+                        <x-ui.row-action type="submit" icon="edit">{{ __('cheft-rsvp::ui.'.($invitation->response === 'confirmed' ? 'view_card' : 'respond_invitation')) }}</x-ui.row-action>
+                    </form>
+                </x-ui.row-actions>
+            </td>
+        </tr>
     @empty
-        <p class="field-hint">{{ __('cheft-rsvp::ui.empty') }}</p>
+        <tr><td colspan="4">{{ __('cheft-rsvp::ui.empty') }}</td></tr>
     @endforelse
-</div>
+</x-ui.table>
 <x-ui.pagination :paginator="$invitations" />

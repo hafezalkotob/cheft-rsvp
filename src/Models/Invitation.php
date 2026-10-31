@@ -21,6 +21,11 @@ class Invitation extends Model
 
     protected $hidden = ['token', 'card_token'];
 
+    public function guests(): HasMany
+    {
+        return $this->hasMany(InvitationCompanion::class)->orderBy('position');
+    }
+
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);

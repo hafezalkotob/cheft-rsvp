@@ -17,13 +17,13 @@ final class Reservations
         throw ValidationException::withMessages(['rsvp' => __('cheft-rsvp::ui.'.$key)]);
     }
 
-    public function reserve(Invitation $invitation, int $slotId, int $companions): Invitation
+    public function reserve(Invitation $invitation, int $slotId, int $companions, ?array $guests = null): Invitation
     {
-        return DB::transaction(function () use ($invitation, $slotId, $companions) {
+        return DB::transaction(function () use ($invitation, $slotId, $companions, $guests) {
             // Every event mutation takes this lock first: same ordering prevents deadlocks.
             $event = Event::query()->lockForUpdate()->findOrFail($invitation->event_id);
             $i = Invitation::query()->lockForUpdate()->findOrFail($invitation->id);
-            $this->editable($i, $event);
+            $this->assertEditable($i, $event);
             if ($companions < 0 || $companions > $event->max_companions) {
                 self::fail('companions_limit');
             }
@@ -33,6 +33,9 @@ final class Reservations
             }
             if (! app(SlotAudience::class)->allows($slot, (int) $i->user_id)) {
                 self::fail('slot_level_mismatch');
+            }
+            if ($guests !== null && count($guests) !== $companions) {
+                self::fail('companion_details_required');
             }
             $old = ['slot_id' => $i->slot_id, 'companions' => $i->companions, 'response' => $i->response];
             $credit = $i->response === 'confirmed' && $i->slot_id === $slot->id ? 1 + $i->companions : 0;
@@ -45,6 +48,12 @@ final class Reservations
             }
             Slot::query()->whereKey($slot->id)->increment('reserved', $seats, ['has_booking_history' => true]);
             $i->update(['response' => 'confirmed', 'slot_id' => $slot->id, 'companions' => $companions, 'confirmed_at' => now()]);
+            if ($guests !== null) {
+                $i->guests()->delete();
+                foreach ($guests as $position => $guest) {
+                    $i->guests()->create($guest + ['position' => $position]);
+                }
+            }
             $this->audit($i, 'reserved', ['previous' => $old, 'slot_id' => $slot->id, 'companions' => $companions]);
             app(Messages::class)->queue($i, 'confirmation');
 
@@ -57,17 +66,18 @@ final class Reservations
         DB::transaction(function () use ($invitation, $decline) {
             $event = Event::query()->lockForUpdate()->findOrFail($invitation->event_id);
             $i = Invitation::query()->lockForUpdate()->findOrFail($invitation->id);
-            $this->editable($i, $event);
+            $this->assertEditable($i, $event, true);
             $old = ['slot_id' => $i->slot_id, 'companions' => $i->companions, 'response' => $i->response];
             if ($i->response === 'confirmed' && $i->slot_id) {
                 Slot::query()->whereKey($i->slot_id)->decrement('reserved', 1 + $i->companions);
             }
             $i->update(['response' => $decline ? 'declined' : 'cancelled', 'slot_id' => null, 'companions' => 0]);
+            $i->guests()->delete();
             $this->audit($i, $decline ? 'declined' : 'cancelled', ['previous' => $old]);
         }, 3);
     }
 
-    private function editable(Invitation $i, Event $event): void
+    public function assertEditable(Invitation $i, Event $event, bool $cancelling = false): void
     {
         if (! $i->eligible()) {
             self::fail('guest_unavailable');
@@ -82,7 +92,7 @@ final class Reservations
         if ($deadline && now()->gt($deadline)) {
             self::fail('deadline_passed');
         }
-        if ($i->response === 'confirmed' && $i->slot && now()->gte($i->slot->starts_at)) {
+        if ($i->response === 'confirmed' && $i->slot && now()->gte($cancelling ? $i->slot->ends_at : $i->slot->starts_at)) {
             self::fail('deadline_passed');
         }
     }

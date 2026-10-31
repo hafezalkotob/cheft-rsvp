@@ -1,6 +1,42 @@
 <?php
 
 return [
+    'companion_list' => 'همراهان',
+    'attendance_card_title' => 'کارت حضور در :event',
+    'ticket_holder_with_companions' => ':name و همراهان',
+    'reception_phone_before' => 'در روز رویداد، هنگام پذیرش، پیامکی به شماره',
+    'reception_phone_after' => 'ارسال می‌شود؛ خواهشمند است گوشی دریافت‌کننده پیامک همراهتان باشد.',
+
+    'slot_label_single' => ':date — ساعت :start تا :end',
+    'slot_label_multi' => ':start_date — ساعت :start تا :end_date — ساعت :end',
+
+    'has_companions' => 'دارای همراه می‌باشم',
+    'guest_first_name' => 'نام',
+    'guest_last_name' => 'نام خانوادگی',
+    'guest_phone' => 'شماره تماس',
+    'add_companion' => 'افزودن همراه',
+    'remove_companion' => 'حذف همراه',
+    'companion_maximum' => 'حداکثر تعداد همراهان مجاز: :count نفر',
+    'companion_details_required' => 'اطلاعات تمام همراهان را در مرحله دوم تکمیل کنید.',
+    'companion_javascript' => 'برای افزودن و ویرایش همراهان، جاوااسکریپت مرورگر را فعال کنید.',
+    'invitation_response' => 'پاسخ به دعوت',
+
+    'response_summary' => 'خلاصه پاسخ شما',
+    'decline_thanks' => 'از اینکه ما را از تصمیم خود مطلع ساختید صمیمانه سپاسگزاریم. از عدم امکان حضور شما در این رویداد متأسفیم و امیدواریم در رویدادهای آیندهٔ خانۀ حراج راوی، میزبان حضور ارزشمندتان باشیم.',
+    'edit_response' => 'ویرایش',
+    'response_steps' => 'مراحل پاسخ به دعوت',
+    'invitation_step' => 'دعوت‌نامه',
+    'companions_step' => 'تعداد همراهان',
+    'slot_step' => 'زمان حضور',
+    'default_invitation_text' => 'از شما برای حضور در این رویداد دعوت می‌کنیم.',
+    'continue_hint' => 'برای تأیید حضور خود، روی ادامه کلیک کنید.',
+    'continue' => 'ادامه',
+    'final_submit' => 'ثبت نهایی',
+
+    'response_status' => 'وضعیت پاسخ',
+    'respond_invitation' => 'پاسخ به دعوت',
+
+    'multiple_levels_hint' => 'می‌توانید چند سطح را انتخاب کنید. بدون انتخاب سطح، این بازه برای همه قابل رزرو است.',
     'loading_users' => 'در حال دریافت کاربران…',
     'retry_users' => 'دریافت کاربران بیشتر',
 
@@ -16,7 +52,7 @@ return [
     'selection_only' => 'افزودن کاربران در این صفحه پیامک ارسال نمی‌کند.',
 
     'manage_slots' => 'مدیریت بازه‌های زمانی',
-    'slot_level' => 'سطح باشگاه مشتریان',
+    'slot_level' => 'سطوح باشگاه مشتریان',
     'all_levels' => 'همه',
     'edit_slot' => 'ویرایش بازه زمانی',
     'delete_slot' => 'حذف بازه زمانی',
@@ -116,8 +152,7 @@ return [
     'verify' => 'تأیید کد',
     'pass' => 'کارت حضور',
     'qr' => 'QR کارت حضور',
-    'print' => 'چاپ / ذخیره PDF کارت',
-    'card_hint' => 'می‌توانید از کارت عکس بگیرید یا آن را ذخیره کنید. برای پذیرش، گوشی دریافت‌کننده پیامک همراهتان باشد.',
+    'print' => 'چاپ و ذخیره کارت',
     'choose_or_edit' => 'انتخاب یا تغییر زمان حضور',
     'slot_hint' => 'ابتدا همراهان، سپس بازه دارای ظرفیت کافی را انتخاب کنید.',
     'remaining' => 'ظرفیت قابل استفاده',

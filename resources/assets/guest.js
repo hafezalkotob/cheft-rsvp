@@ -12,6 +12,19 @@
   }
   document.querySelector('[data-rsvp-print]')?.addEventListener('click', () => window.print());
   document.querySelectorAll('[data-rsvp-confirm]').forEach(form => form.addEventListener('submit', e => {
+    if (Number(form.dataset.rsvpCancelUntil) <= Date.now()) {
+      e.preventDefault(); form.querySelector('button[type="submit"]').disabled = true; return;
+    }
     if (!window.confirm(form.dataset.rsvpConfirm)) e.preventDefault();
   }));
+  document.querySelectorAll('[data-rsvp-cancel-until]').forEach(form => {
+    const until = Number(form.dataset.rsvpCancelUntil);
+    if (!Number.isFinite(until)) return;
+    const update = () => {
+      const remaining = until - Date.now();
+      if (remaining <= 0) { form.querySelector('button[type="submit"]').disabled = true; return; }
+      window.setTimeout(update, Math.min(remaining, 60000));
+    };
+    update();
+  });
 })();

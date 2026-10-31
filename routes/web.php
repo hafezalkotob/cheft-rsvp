@@ -13,15 +13,17 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
         Route::get('/', [GuestController::class, 'show'])->name('show');
         Route::get('/qr', [GuestController::class, 'qr'])->name('qr');
         Route::post('/login', [GuestController::class, 'login'])->middleware('throttle:10,1')->name('login');
+        Route::post('/companions', [GuestController::class, 'companions'])->middleware('throttle:20,1')->name('companions');
         Route::post('/reserve', [GuestController::class, 'reserve'])->middleware('throttle:15,1')->name('reserve');
         Route::post('/cancel', [GuestController::class, 'cancel'])->middleware('throttle:15,1')->name('cancel');
     });
     Route::middleware(['auth', RedirectRestrictedUser::class])->group(function () {
         Route::middleware('can:profile.access')->group(function () {
-            Route::get('/panel/rsvp/invitations', [GuestController::class, 'mine'])->name('mine');
+            Route::get('/rsvp', [GuestController::class, 'mine'])->name('mine');
+            Route::get('/panel/rsvp/invitations', fn () => redirect()->route('rsvp.mine'))->name('legacy.panel.mine');
             Route::post('/panel/rsvp/invitations/{invitation}/open', [GuestController::class, 'open'])->name('mine.open');
             // Keep saved links and previously rendered forms on the same ownership checks.
-            Route::get('/my-account/rsvp', [GuestController::class, 'mine'])->name('legacy.mine');
+            Route::get('/my-account/rsvp', fn () => redirect()->route('rsvp.mine'))->name('legacy.mine');
             Route::post('/my-account/rsvp/{invitation}', [GuestController::class, 'open'])->name('legacy.mine.open');
         });
         Route::put('/panel/settings/rsvp', [SettingsController::class, 'update'])->middleware(['can:settings.rsvp.update', 'can:access.manage'])->name('settings.update');
@@ -37,7 +39,6 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
                 Route::put('/events/{event}/slots/{slot}', [AdminController::class, 'slot'])->name('slots.update');
                 Route::delete('/events/{event}/slots/{slot}', [AdminController::class, 'deleteSlot'])->name('slots.destroy');
             });
-            Route::get('/reports', [AdminController::class, 'index'])->middleware('can:rsvp.report')->name('reports');
             Route::get('/events/{event}/users', [AdminController::class, 'users'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('event.users');
             Route::post('/events/{event}/users', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('event.users.store');
             Route::post('/invitations', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('invite');

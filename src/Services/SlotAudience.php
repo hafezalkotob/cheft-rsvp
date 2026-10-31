@@ -31,6 +31,8 @@ final class SlotAudience
 
     public function allows(Slot $slot, int $userId): bool
     {
-        return $slot->club_level_id === null || (int) $slot->club_level_id === $this->levelId($userId, true);
+        $ids = $slot->audienceIds();
+
+        return $ids === [] || in_array($this->levelId($userId, true), $ids, true);
     }
 }

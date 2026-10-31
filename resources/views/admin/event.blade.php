@@ -22,7 +22,7 @@
                 <td><bdi dir="ltr">{{ app(\App\Support\DatePresenter::class)->dateTime($slot->starts_at) }}</bdi></td>
                 <td><bdi dir="ltr">{{ app(\App\Support\DatePresenter::class)->dateTime($slot->ends_at) }}</bdi></td>
                 <td>{{ $slot->capacity }}</td><td>{{ $slot->reserved }}</td>
-                <td>@if($slot->clubLevel)<x-ui.club-level :level="$slot->clubLevel" />@else{{ __('cheft-rsvp::ui.all_levels') }}@endif</td>
+                <td>@if($slot->clubLevels->isNotEmpty())@foreach($slot->clubLevels as $level)<x-ui.club-level :level="$level" /> @endforeach @else{{ __('cheft-rsvp::ui.all_levels') }}@endif</td>
                 <td><x-ui.badge :variant="$slot->enabled ? 'success' : 'secondary'">{{ __('cheft-rsvp::ui.'.($slot->enabled ? 'enabled' : 'disabled')) }}</x-ui.badge></td>
                 <td><x-ui.row-actions>
                     <x-ui.row-action icon="edit" data-ui-dialog-open="rsvp-slot-edit-{{ $slot->id }}">{{ __('cheft-rsvp::ui.edit') }}</x-ui.row-action>
