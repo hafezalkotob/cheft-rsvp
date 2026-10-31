@@ -2,8 +2,9 @@
 
 namespace Hafezalkotob\CheftRsvp\Http\Controllers;
 
-use App\Models\Role;
+use App\Models\ClubLevel;
 use App\Models\User;
+use App\Services\Community\CommunityFeatures;
 use Carbon\CarbonImmutable;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
@@ -103,6 +104,10 @@ final class AdminController
             return $e;
         });
 
+        if ($r->input('_event_form') === ($r->route('event') ? 'edit-'.$event->id : 'new')) {
+            return redirect()->route('rsvp.admin.index')->with('status', __('cheft-rsvp::ui.saved'));
+        }
+
         return redirect()
             ->route('rsvp.admin.show', $event)
             ->with('status', __('cheft-rsvp::ui.saved'));
@@ -111,7 +116,8 @@ final class AdminController
     public function show(Event $event): View
     {
         return view('cheft-rsvp::admin.event', [
-            'event' => $event->load('slots'),
+            'event' => $event->load(['slots' => fn ($query) => $query->with('clubLevel')->withCount(['invitations', 'checkins'])]),
+            'clubLevels' => app(CommunityFeatures::class)->club() ? ClubLevel::where('is_active', true)->orderBy('position')->orderBy('id')->get() : collect(),
         ]);
     }
 
@@ -129,6 +135,7 @@ final class AdminController
             'ends_at' => 'required|date_format:Y-m-d\TH:i|after:starts_at',
             'capacity' => 'required|integer|min:1|max:1000000',
             'enabled' => 'sometimes|boolean',
+            'club_level_id' => 'nullable|integer|exists:club_levels,id',
         ]);
 
         $d['starts_at'] = CarbonImmutable::parse(
@@ -142,6 +149,7 @@ final class AdminController
         )->utc();
 
         $d['enabled'] = $r->boolean('enabled');
+        $d['club_level_id'] = filled($d['club_level_id'] ?? null) ? (int) $d['club_level_id'] : null;
 
         DB::transaction(function () use ($event, $slot, $d) {
             Event::query()
@@ -158,9 +166,10 @@ final class AdminController
                 }
 
                 if (
-                    $s->reserved
+                    ($s->has_booking_history || $s->reserved || $s->invitations()->exists() || $s->checkins()->exists())
                     && (
-                        ! $s->starts_at->equalTo($d['starts_at'])
+                        (int) $s->club_level_id !== (int) $d['club_level_id']
+                        || ! $s->starts_at->equalTo($d['starts_at'])
                         || ! $s->ends_at->equalTo($d['ends_at'])
                     )
                 ) {
@@ -168,9 +177,18 @@ final class AdminController
                 }
             }
 
+            if ($d['club_level_id'] !== null) {
+                $level = ClubLevel::query()->lockForUpdate()->findOrFail($d['club_level_id']);
+                $unchanged = $slot && (int) $slot->club_level_id === $d['club_level_id'];
+                if (! $unchanged && (! $level->is_active || ! app(CommunityFeatures::class)->club())) {
+                    Reservations::fail('slot_level_unavailable');
+                }
+            }
+
             $overlap = Slot::where('event_id', $event->id)
                 ->where('starts_at', '<', $d['ends_at'])
                 ->where('ends_at', '>', $d['starts_at'])
+                ->when($d['club_level_id'] !== null, fn ($query) => $query->where(fn ($query) => $query->whereNull('club_level_id')->orWhere('club_level_id', $d['club_level_id'])))
                 ->when(
                     $slot,
                     fn ($q) => $q->where('id', '!=', $slot->id)
@@ -191,48 +209,62 @@ final class AdminController
         return back()->with('status', __('cheft-rsvp::ui.saved'));
     }
 
-    public function users(Request $r): View
+    public function deleteSlot(Event $event, Slot $slot): RedirectResponse
     {
-        $r->validate([
-            'q' => 'nullable|string|max:100',
-            'role' => 'nullable|integer',
-        ]);
+        abort_unless((int) $slot->event_id === (int) $event->id, 404);
+        DB::transaction(function () use ($event, $slot): void {
+            Event::query()->lockForUpdate()->findOrFail($event->id);
+            $record = Slot::query()->where('event_id', $event->id)->lockForUpdate()->findOrFail($slot->id);
+            if ($record->has_booking_history || $record->reserved || $record->invitations()->exists() || $record->checkins()->exists()) {
+                Reservations::fail('slot_delete_reserved');
+            }
+            $record->delete();
+        }, 3);
 
-        $users = User::whereNull('restricted_at')
-            ->search((string) $r->input('q', ''))
-            ->when(
-                $r->filled('role'),
-                fn ($q) => $q->where('role_id', $r->integer('role'))
-            )
-            ->with('identityProfile')
-            ->orderBy('id')
-            ->paginate(30)
-            ->withQueryString();
-
-        return view('cheft-rsvp::admin.users', [
-            'users' => $users,
-            'roles' => Role::all(),
-            'events' => Event::where('status', 'published')
-                ->latest()
-                ->get(),
-        ]);
+        return redirect()->route('rsvp.admin.show', $event)->with('status', __('cheft-rsvp::ui.saved'));
     }
 
-    public function invite(Request $r): RedirectResponse
+    public function users(Request $request, Event $event): View
     {
+        return $this->eventUsers($request, $event);
+    }
+
+    private function eventUsers(Request $request, Event $event): View
+    {
+        $request->validate([
+            'q' => 'nullable|string|max:100',
+            'club_level_id' => 'nullable|integer|exists:club_levels,id',
+            'picker' => 'nullable|in:1',
+        ]);
+        $members = Invitation::where('event_id', $event->id)->select('user_id');
+        $users = User::whereIn('id', clone $members)->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(30, ['*'], 'members_page');
+        $candidates = User::whereNotIn('id', clone $members)->whereNull('restricted_at')->whereNotNull('mobile')
+            ->search((string) $request->input('q', ''))
+            ->when($request->filled('club_level_id'), fn ($query) => $query->whereHas('clubMembership', fn ($membership) => $membership->where('club_level_id', $request->integer('club_level_id'))))
+            ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')->withQueryString()->appends(['picker' => 1]);
+        $clubLevels = app(CommunityFeatures::class)->club() ? ClubLevel::orderBy('position')->orderBy('id')->get() : collect();
+
+        return view('cheft-rsvp::admin.event-users', compact('event', 'users', 'candidates', 'clubLevels'));
+    }
+
+    public function invite(Request $r, ?Event $event = null): RedirectResponse
+    {
+        if ($event) {
+            $r->merge(['event_id' => $event->id]);
+        }
         $d = $r->validate([
             'event_id' => 'required|integer|exists:rsvp_events,id',
             'user_ids' => 'required|array|min:1|max:200',
             'user_ids.*' => 'required|integer|distinct|exists:users,id',
         ]);
 
-        DB::transaction(function () use ($d) {
+        DB::transaction(function () use ($d, $event) {
             $e = Event::query()
                 ->lockForUpdate()
                 ->findOrFail($d['event_id']);
 
             if (
-                $e->status !== 'published'
+                ($event ? $e->status === 'closed' : $e->status !== 'published')
                 || (
                     $e->response_deadline
                     && $e->response_deadline->isPast()
@@ -273,14 +305,20 @@ final class AdminController
 
                 if ($i->wasRecentlyCreated) {
                     app(Reservations::class)->audit($i, 'invited');
-                    app(Messages::class)->queue($i, 'invitation');
+                    if (! $event) {
+                        app(Messages::class)->queue($i, 'invitation');
+                    }
                 }
             }
         });
 
+        if ($event) {
+            return redirect()->route('rsvp.admin.event.users', $event)->with('status', __('cheft-rsvp::ui.users_added'));
+        }
+
         $redirect = Gate::allows('rsvp.report')
             ? redirect()->route('rsvp.admin.report', $d['event_id'])
-            : redirect()->route('rsvp.admin.users');
+            : redirect()->route('rsvp.admin.event.users', $d['event_id']);
 
         return $redirect->with(
             'status',

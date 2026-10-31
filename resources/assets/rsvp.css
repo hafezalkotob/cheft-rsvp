@@ -235,21 +235,6 @@
     margin: 0;
 }
 
-.rsvp-event-description,
-.rsvp-event-form-actions {
-    margin-block-start: 1.5rem;
-}
-
-.rsvp-slot-form {
-    display: grid;
-    gap: 1.25rem;
-    margin-block-start: 1.5rem;
-}
-
-.rsvp-add-slot {
-    margin-block-start: 2rem;
-}
-
 .rsvp-users-filters {
     display: flex;
     flex-wrap: wrap;

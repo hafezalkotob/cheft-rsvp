@@ -2,6 +2,7 @@
 
 namespace Hafezalkotob\CheftRsvp;
 
+use App\Models\ClubLevel;
 use App\Models\User;
 use App\Support\ModuleRegistry;
 use App\Support\SettingsTabRegistry;
@@ -10,8 +11,10 @@ use Hafezalkotob\CheftRsvp\Cheft\CheftSms;
 use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
 use Hafezalkotob\CheftRsvp\Cheft\SettingsData;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
+use Hafezalkotob\CheftRsvp\Models\Slot;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\ValidationException;
 
 final class RsvpServiceProvider extends ServiceProvider
 {
@@ -35,6 +38,11 @@ final class RsvpServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        ClubLevel::deleting(function ($level): void {
+            if (Slot::where('club_level_id', $level->id)->exists()) {
+                throw ValidationException::withMessages(['level' => __('cheft-rsvp::ui.level_in_use_by_slots')]);
+            }
+        });
         app(UserProfileTabRegistry::class)->register('rsvp', InvitationsTab::class);
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'cheft-rsvp');
@@ -71,14 +79,9 @@ final class RsvpServiceProvider extends ServiceProvider
                                     'rsvp.admin.create',
                                     'rsvp.admin.edit',
                                     'rsvp.admin.show',
+                                    'rsvp.admin.event.users',
                                 ],
                                 'permission' => 'rsvp.manage',
-                            ],
-                            [
-                                'label' => 'cheft-rsvp::ui.invite',
-                                'route' => 'rsvp.admin.users',
-                                'active' => 'rsvp.admin.users',
-                                'permission' => 'rsvp.invite',
                             ],
                             [
                                 'label' => 'cheft-rsvp::ui.reports',

@@ -588,7 +588,6 @@ final class RsvpTest extends TestCase
         foreach ([
             'rsvp.admin.index',
             'rsvp.admin.create',
-            'rsvp.admin.users',
             'rsvp.admin.reports',
         ] as $name) {
             $this->get(route($name))->assertOk();
@@ -943,22 +942,21 @@ final class RsvpTest extends TestCase
         $invitation = Invitation::where('user_id', $owner->id)->firstOrFail();
         $this->assertSame('پارسا آزمایشی', $invitation->guest_name);
         $this->assertSame($owner->mobile, $invitation->mobile);
-        $html = $this->get(route('rsvp.admin.users', ['q' => $owner->mobile]))->assertOk()
+        $html = $this->get(route('rsvp.admin.event.users', $event))->assertOk()
             ->assertSee('پارسا آزمایشی')->getContent();
         $document = new \DOMDocument;
         @$document->loadHTML($html);
-        $cells = (new \DOMXPath($document))->query('//table/tbody/tr/td[last()]/bdi');
+        $cells = (new \DOMXPath($document))->query('(//table)[1]/tbody/tr/td[2]/bdi');
         $this->assertSame(1, $cells->length);
         $this->assertSame(MobileNumber::display($owner->mobile), trim($cells->item(0)->textContent));
         $this->get(route('rsvp.admin.report', $event))->assertOk()
             ->assertSee(MobileNumber::display($owner->mobile))->assertDontSee($owner->mobile);
     }
 
-    public function test_username_fallback_keeps_shared_latin_semantics_in_the_invitation_user_list(): void
+    public function test_removed_invitation_user_directory_returns_not_found(): void
     {
-        $owner = $this->makeUser(attributes: ['name' => null, 'mobile' => null, 'username' => 'guest_123']);
-        $this->actingAs($this->makeUser(Role::SUPER_ADMIN))->get(route('rsvp.admin.users', ['q' => $owner->username]))->assertOk()
-            ->assertSee('class="ui-username"', false)->assertSee('lang="en"', false)->assertSee('guest_123');
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN))->get('/panel/rsvp/users')->assertNotFound();
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('rsvp.admin.users'));
     }
 
     public function test_invitation_pagination_keeps_the_profile_tab_and_cannot_include_other_accounts(): void

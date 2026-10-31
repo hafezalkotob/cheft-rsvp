@@ -35,9 +35,11 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
                 Route::put('/events/{event}', [AdminController::class, 'save'])->name('update');
                 Route::post('/events/{event}/slots', [AdminController::class, 'slot'])->name('slots.store');
                 Route::put('/events/{event}/slots/{slot}', [AdminController::class, 'slot'])->name('slots.update');
+                Route::delete('/events/{event}/slots/{slot}', [AdminController::class, 'deleteSlot'])->name('slots.destroy');
             });
             Route::get('/reports', [AdminController::class, 'index'])->middleware('can:rsvp.report')->name('reports');
-            Route::get('/users', [AdminController::class, 'users'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('users');
+            Route::get('/events/{event}/users', [AdminController::class, 'users'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('event.users');
+            Route::post('/events/{event}/users', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('event.users.store');
             Route::post('/invitations', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('invite');
             Route::post('/invitations/{invitation}/resend', [AdminController::class, 'resend'])->middleware(['can:rsvp.invite', 'throttle:20,1'])->name('resend');
             Route::get('/events/{event}/report', [AdminController::class, 'report'])->middleware('can:rsvp.report')->name('report');

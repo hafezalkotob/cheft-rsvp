@@ -67,6 +67,7 @@ final class GuestController
             'slots' => $verified
                 ? $invitation->event->slots()
                     ->where('enabled', true)
+                    ->forUser((int) $invitation->user_id)
                     ->where('starts_at', '>', now())
                     ->get()
                 : collect(),

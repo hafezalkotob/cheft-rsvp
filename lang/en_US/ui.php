@@ -1,6 +1,33 @@
 <?php
 
 return [
+    'loading_users' => 'Loading users…',
+    'retry_users' => 'Load more users',
+
+    'matching_users' => 'Users matching the search and filter: :count',
+    'manage_users' => 'Manage users',
+    'select_user' => 'Select user',
+    'club_level_filter' => 'Customer club level',
+
+    'select_users' => 'Select users',
+    'add_selected' => 'Add selected users',
+    'users_added' => 'Selected users were added to the event.',
+    'already_added' => 'Added',
+    'selection_only' => 'Adding users here does not send SMS.',
+
+    'manage_slots' => 'Manage time slots',
+    'slot_level' => 'Customer club level',
+    'all_levels' => 'All',
+    'edit_slot' => 'Edit time slot',
+    'delete_slot' => 'Delete time slot',
+    'reserved_count' => 'Reserved people',
+    'slot_protected' => 'Booking history',
+    'slot_delete_reserved' => 'A slot with booking or check-in history cannot be deleted.',
+    'slot_level_mismatch' => 'This slot is not available for your current club level.',
+    'slot_level_unavailable' => 'The selected club level is not active or available.',
+    'level_in_use_by_slots' => 'This level is used by RSVP slots and cannot be deleted.',
+    'slot_history_hint' => 'This slot has booking history. Its times and audience are locked; capacity and availability can be edited.',
+
     'title' => 'RSVP invitations & reception',
     'events' => 'Events',
     'reports' => 'Reports',
@@ -133,7 +160,7 @@ return [
     'exception_reason' => 'This admission requires a supervisor exception and reason.',
     'limit_below_reserved' => 'The companion limit is below existing reservations.',
     'capacity_below_reserved' => 'Capacity cannot be below reserved places.',
-    'slot_has_reservations' => 'The time of a reserved slot cannot be changed.',
+    'slot_has_reservations' => 'The times and audience of a slot with booking history cannot be changed.',
     'slot_overlap' => 'This slot overlaps another slot.',
     'invitations_queued' => 'New invitations were recorded and queued for SMS.',
     'mobile_invalid' => 'Invalid mobile number.',

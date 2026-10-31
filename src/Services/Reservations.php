@@ -31,6 +31,9 @@ final class Reservations
             if (! $slot->enabled || now()->gte($slot->starts_at)) {
                 self::fail('slot_unavailable');
             }
+            if (! app(SlotAudience::class)->allows($slot, (int) $i->user_id)) {
+                self::fail('slot_level_mismatch');
+            }
             $old = ['slot_id' => $i->slot_id, 'companions' => $i->companions, 'response' => $i->response];
             $credit = $i->response === 'confirmed' && $i->slot_id === $slot->id ? 1 + $i->companions : 0;
             $seats = 1 + $companions;
@@ -40,7 +43,7 @@ final class Reservations
             if ($i->response === 'confirmed' && $i->slot_id) {
                 Slot::query()->whereKey($i->slot_id)->decrement('reserved', 1 + $i->companions);
             }
-            Slot::query()->whereKey($slot->id)->increment('reserved', $seats);
+            Slot::query()->whereKey($slot->id)->increment('reserved', $seats, ['has_booking_history' => true]);
             $i->update(['response' => 'confirmed', 'slot_id' => $slot->id, 'companions' => $companions, 'confirmed_at' => now()]);
             $this->audit($i, 'reserved', ['previous' => $old, 'slot_id' => $slot->id, 'companions' => $companions]);
             app(Messages::class)->queue($i, 'confirmation');
