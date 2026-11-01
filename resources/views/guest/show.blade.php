@@ -10,6 +10,8 @@
     @else
         <x-ui.alert type="error">{{ __('cheft-rsvp::ui.invitation_account_mismatch') }}</x-ui.alert>
     @endguest
+@elseif(!$levelAllowed)
+    <x-ui.alert>{{ __('cheft-rsvp::ui.event_level_mismatch') }}</x-ui.alert>
 @else
     @if($answered && !$editing)
         <div data-rsvp-summary>

@@ -20,6 +20,8 @@ final class SendMessage implements ShouldQueue
 
     public function handle(Sms $sms): void
     {
+        $pending = Message::find($this->messageId);
+        if (! $pending || ($pending->available_at && $pending->available_at->isFuture())) return;
         if (! Message::query()->whereKey($this->messageId)->where('status', 'queued')->update(['status' => 'sending', 'updated_at' => now()])) {
             return;
         }
@@ -30,8 +32,21 @@ final class SendMessage implements ShouldQueue
 
             return;
         }
+        if (in_array($m->kind, ['printed_delivery', 'digital_invitation', 'notice_invitation'], true)) {
+            if ($i->response !== 'pending' || ($i->event->response_deadline && $i->event->response_deadline->lte(now())) || ! app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($i->event, (int) $i->user_id)) {
+                $m->update(['status' => 'skipped']); return;
+            }
+            if ($m->kind === 'printed_delivery') {
+                $shipment = class_exists(\Hafezalkotob\CheftDispatch\Models\Shipment::class) ? \Hafezalkotob\CheftDispatch\Models\Shipment::find($m->shipment_id) : null;
+                if (! $shipment || $shipment->status !== 'delivered' || $shipment->revision !== (int) $m->shipment_revision) {
+                    $m->update(['status' => 'skipped']); return;
+                }
+            }
+            if ($m->kind === 'digital_invitation' && blank($i->event->catalog_url)) { $m->update(['status'=>'skipped']); return; }
+        }
         try {
             $values = ['event' => $i->event->title, 'link' => route('rsvp.guest.show', $i->token)];
+            if ($m->kind === 'digital_invitation') $values['catalog'] = route('rsvp.guest.catalog', $i->event_id);
             if ($m->kind === 'confirmation') {
                 $values['code'] = $i->code;
             }

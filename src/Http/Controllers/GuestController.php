@@ -64,6 +64,7 @@ final class GuestController
                 $user->mobile
             );
 
+        $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->user_id));
         $answered = $invitation->response !== 'pending';
         $step = 1;
         $editing = false;
@@ -90,7 +91,7 @@ final class GuestController
         $deadline = $invitation->confirmed_at
             ? ($invitation->event->change_deadline ?? $invitation->event->response_deadline)
             : $invitation->event->response_deadline;
-        $editable = $verified && ! $invitation->checkin && $invitation->event->status === 'published'
+        $editable = $verified && $levelAllowed && ! $invitation->checkin && $invitation->event->status === 'published'
             && (! $deadline || $deadline->isFuture())
             && ! ($invitation->response === 'confirmed' && $invitation->slot && now()->gte($invitation->slot->starts_at));
 
@@ -102,7 +103,7 @@ final class GuestController
 
         return view('cheft-rsvp::guest.show', [
             'invitation' => $invitation,
-            'verified' => $verified,
+            'verified' => $verified, 'levelAllowed' => $levelAllowed,
             'answered' => $answered, 'editing' => $editing, 'step' => $step, 'companions' => $companions, 'editable' => $editable, 'canCancel' => $canCancel, 'cancelUntil' => $cancelUntil,
             'guestRows' => $guestRows ?? [], 'hasCompanions' => $hasCompanions ?? false,
             'slots' => $verified

@@ -16,7 +16,7 @@ class Invitation extends Model
 
     protected function casts(): array
     {
-        return ['confirmed_at' => 'immutable_datetime', 'companions' => 'integer'];
+        return ['confirmed_at' => 'immutable_datetime', 'companions' => 'integer', 'launched_at' => 'immutable_datetime'];
     }
 
     protected $hidden = ['token', 'card_token'];

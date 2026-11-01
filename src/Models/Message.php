@@ -13,7 +13,7 @@ class Message extends Model
 
     protected function casts(): array
     {
-        return ['sent_at' => 'immutable_datetime'];
+        return ['sent_at' => 'immutable_datetime', 'available_at' => 'immutable_datetime'];
     }
 
     public function invitation(): BelongsTo

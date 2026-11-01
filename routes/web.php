@@ -9,6 +9,10 @@ use Hafezalkotob\CheftRsvp\Http\Middleware\PrivateResponse;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(function () {
+    Route::get('/rsvp/catalog/{event}', function (\Hafezalkotob\CheftRsvp\Models\Event $event) {
+        abort_unless($event->status === 'published' && filled($event->catalog_url), 404);
+        return redirect()->away($event->catalog_url);
+    })->name('guest.catalog');
     Route::prefix('i/{token}')->where(['token' => '[a-zA-Z0-9]{12}'])->name('guest.')->group(function () {
         Route::get('/', [GuestController::class, 'show'])->name('show');
         Route::get('/qr', [GuestController::class, 'qr'])->name('qr');
@@ -28,6 +32,10 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
         });
         Route::put('/panel/settings/rsvp', [SettingsController::class, 'update'])->middleware(['can:settings.rsvp.update', 'can:access.manage'])->name('settings.update');
         Route::prefix('panel/rsvp')->name('admin.')->group(function () {
+            Route::get('/events/{event}/invitation-plan', [\Hafezalkotob\CheftRsvp\Http\Controllers\InvitationDispatchController::class, 'plan'])->middleware('can:rsvp.manage')->name('invitation.plan');
+            Route::put('/events/{event}/invitation-plan', [\Hafezalkotob\CheftRsvp\Http\Controllers\InvitationDispatchController::class, 'savePlan'])->middleware('can:rsvp.manage')->name('invitation.plan.save');
+            Route::get('/events/{event}/dispatch', [\Hafezalkotob\CheftRsvp\Http\Controllers\InvitationDispatchController::class, 'preview'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('invitation.preview');
+            Route::post('/events/{event}/dispatch', [\Hafezalkotob\CheftRsvp\Http\Controllers\InvitationDispatchController::class, 'launch'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('invitation.launch');
             Route::middleware('can:rsvp.manage')->group(function () {
                 Route::get('/', [AdminController::class, 'index'])->name('index');
                 Route::get('/create', [AdminController::class, 'create'])->name('create');

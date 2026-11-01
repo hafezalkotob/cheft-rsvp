@@ -212,7 +212,7 @@ final class RsvpTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseCount('rsvp_invitations', 1);
-        $this->assertDatabaseCount('rsvp_messages', 1);
+        $this->assertDatabaseCount('rsvp_messages', 0);
 
         $invitation = Invitation::firstOrFail();
 

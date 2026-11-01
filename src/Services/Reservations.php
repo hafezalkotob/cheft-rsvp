@@ -82,6 +82,7 @@ final class Reservations
         if (! $i->eligible()) {
             self::fail('guest_unavailable');
         }
+        if (! $cancelling && ! app(EventAudience::class)->mayReserve($i, $event)) self::fail('event_level_mismatch');
         if ($event->status !== 'published') {
             self::fail('event_closed');
         }

@@ -314,9 +314,7 @@ final class AdminController
 
                 if ($i->wasRecentlyCreated) {
                     app(Reservations::class)->audit($i, 'invited');
-                    if (! $event) {
-                        app(Messages::class)->queue($i, 'invitation');
-                    }
+
                 }
             }
         });
@@ -331,7 +329,7 @@ final class AdminController
 
         return $redirect->with(
             'status',
-            __('cheft-rsvp::ui.invitations_queued')
+            __('cheft-rsvp::ui.users_added')
         );
     }
 
@@ -352,7 +350,10 @@ final class AdminController
 
         RateLimiter::hit($key, 60);
 
-        app(Messages::class)->queue($invitation, 'invitation');
+        if ($invitation->event->response_deadline && $invitation->event->response_deadline->lte(now())) Reservations::fail('event_closed');
+        if (! app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->user_id)) Reservations::fail('event_level_mismatch');
+        if ($invitation->invitation_method === 'printed') Reservations::fail('printed_resend_blocked');
+        app(Messages::class)->queue($invitation, $invitation->invitation_method === 'digital' ? 'digital_invitation' : 'notice_invitation');
 
         return back()->with(
             'status',

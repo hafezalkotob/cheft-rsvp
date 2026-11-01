@@ -13,7 +13,12 @@ class Event extends Model
 
     protected function casts(): array
     {
-        return ['response_deadline' => 'immutable_datetime', 'change_deadline' => 'immutable_datetime'];
+        return ['response_deadline' => 'immutable_datetime', 'change_deadline' => 'immutable_datetime', 'restrict_club_levels' => 'boolean'];
+    }
+
+    public function clubLevels()
+    {
+        return $this->belongsToMany(\App\Models\ClubLevel::class, 'rsvp_event_club_levels')->withPivot('method');
     }
 
     public function slots(): HasMany

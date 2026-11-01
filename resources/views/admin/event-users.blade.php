@@ -2,7 +2,10 @@
 @section('title', __('cheft-rsvp::ui.manage_users'))
 @section('rsvp-content')
 <x-ui.page :title="__('cheft-rsvp::ui.manage_users')" :description="$event->title">
-    <x-slot:actions><x-ui.button data-ui-dialog-open="rsvp-user-picker" :disabled="$event->status === 'closed'">{{ __('cheft-rsvp::ui.select_user') }}</x-ui.button></x-slot:actions>
+    <x-slot:actions>
+    @can('rsvp.manage')<x-ui.button variant="secondary" :href="route('rsvp.admin.invitation.plan',$event)">{{ __('cheft-rsvp::ui.invitation_plan') }}</x-ui.button>@endcan
+    <x-ui.button variant="secondary" :href="route('rsvp.admin.invitation.preview',$event)">{{ __('cheft-rsvp::ui.dispatch_preview') }}</x-ui.button>
+    <x-ui.button data-ui-dialog-open="rsvp-user-picker" :disabled="$event->status === 'closed'">{{ __('cheft-rsvp::ui.select_user') }}</x-ui.button></x-slot:actions>
     <x-ui.table class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.manage_users')">
         <x-slot:head><tr><th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th><th>{{ __('cheft-rsvp::ui.club_level_filter') }}</th></tr></x-slot:head>
         @forelse($users as $user)

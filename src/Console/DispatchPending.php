@@ -14,8 +14,9 @@ final class DispatchPending extends Command
 
     public function handle(): int
     {
+        app(\Hafezalkotob\CheftRsvp\Services\InvitationDispatch::class)->recoverDeliveries();
         $count = 0;
-        Message::where('status', 'queued')->where('created_at', '<', now()->subMinute())->chunkById(200, function ($messages) use (&$count) {
+        Message::where('status', 'queued')->where(fn ($q) => $q->whereNull('available_at')->orWhere('available_at', '<=', now()))->where('created_at', '<', now()->subMinute())->chunkById(200, function ($messages) use (&$count) {
             foreach ($messages as $message) {
                 SendMessage::dispatch($message->id)->onQueue(config('cheft-rsvp.queue'));
                 $count++;
