@@ -4,15 +4,22 @@ namespace Hafezalkotob\CheftRsvp;
 
 use App\Models\ClubLevel;
 use App\Models\User;
+use App\Sms\SmsRegistry;
 use App\Support\ModuleRegistry;
 use App\Support\SettingsTabRegistry;
 use App\Support\UserProfileTabRegistry;
+use Hafezalkotob\CheftDispatch\Events\ShipmentChanged;
 use Hafezalkotob\CheftRsvp\Cheft\CheftSms;
 use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
 use Hafezalkotob\CheftRsvp\Cheft\SettingsData;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
 use Hafezalkotob\CheftRsvp\Models\Slot;
+use Hafezalkotob\CheftRsvp\Services\InvitationDispatch;
+use Hafezalkotob\CheftRsvp\Services\InvitationMethods;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
 
@@ -26,6 +33,19 @@ final class RsvpServiceProvider extends ServiceProvider
         $defaults = require __DIR__.'/../config/cheft-rsvp.php';
         config(['cheft-rsvp.messages' => array_replace($defaults['messages'], config('cheft-rsvp.messages', []))]);
         $this->app->bindIf(Sms::class, CheftSms::class);
+        $this->app->singleton(InvitationMethods::class);
+        $this->callAfterResolving(SmsRegistry::class, function ($registry): void {
+            foreach (['invitation', 'confirmation', 'notice_invitation', 'digital_invitation', 'printed_delivery'] as $kind) {
+                $variables = ['event', 'link'];
+                if ($kind === 'confirmation') {
+                    $variables[] = 'code';
+                }
+                if ($kind === 'digital_invitation') {
+                    $variables[] = 'catalog';
+                }
+                $registry->channel('rsvp_'.$kind, 'rsvp', 'cheft-rsvp::ui.sms_'.$kind, $variables);
+            }
+        });
         $this->app->singletonIf(SettingsTabRegistry::class);
         $groups = config('access.permissions', []);
         foreach (self::PERMISSIONS as $group => $names) {
@@ -41,15 +61,15 @@ final class RsvpServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->app->booted(function (): void {
-            if (class_exists(\Hafezalkotob\CheftDispatch\Events\ShipmentChanged::class)) {
-                \Illuminate\Support\Facades\Event::listen(\Hafezalkotob\CheftDispatch\Events\ShipmentChanged::class, [\Hafezalkotob\CheftRsvp\Services\InvitationDispatch::class, 'shipmentChanged']);
+            if (class_exists(ShipmentChanged::class)) {
+                Event::listen(ShipmentChanged::class, [InvitationDispatch::class, 'shipmentChanged']);
             }
         });
-        $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function ($schedule): void {
-            $schedule->command('cheft-rsvp:dispatch-pending')->everyMinute()->withoutOverlapping(5)->when(fn () => \Illuminate\Support\Facades\Schema::hasTable('rsvp_messages'));
+        $this->callAfterResolving(Schedule::class, function ($schedule): void {
+            $schedule->command('cheft-rsvp:dispatch-pending')->everyMinute()->withoutOverlapping(5)->when(fn () => Schema::hasTable('rsvp_messages'));
         });
         ClubLevel::deleting(function ($level): void {
-            if (\Hafezalkotob\CheftRsvp\Models\Event::whereHas('clubLevels', fn ($q) => $q->where('club_levels.id', $level->id))->exists()) {
+            if (Models\Event::whereHas('clubLevels', fn ($q) => $q->where('club_levels.id', $level->id))->exists()) {
                 throw ValidationException::withMessages(['level' => __('cheft-rsvp::ui.level_in_use_by_events')]);
             }
             if (Slot::whereHas('clubLevels', fn ($levels) => $levels->where('club_levels.id', $level->id))->exists()) {
@@ -94,7 +114,7 @@ final class RsvpServiceProvider extends ServiceProvider
                                     'rsvp.admin.show',
                                     'rsvp.admin.report',
                                     'rsvp.admin.invitation.*',
-                                    'rsvp.admin.event.users',
+                                    'rsvp.admin.event.guests',
                                 ],
                                 'permission' => 'rsvp.manage',
                             ],

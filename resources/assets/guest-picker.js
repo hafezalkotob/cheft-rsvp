@@ -1,5 +1,5 @@
 (() => {
-    const table = document.getElementById('rsvp-user-candidates');
+    const table = document.getElementById('rsvp-guest-candidates');
     const pagination = document.getElementById('rsvp-picker-pagination');
     const config = document.querySelector('[data-rsvp-lazy-config]');
     if (!table || !pagination || !config || !window.fetch || !window.IntersectionObserver) return;
@@ -29,11 +29,11 @@
             const response = await fetch(url.href, {credentials: 'same-origin', headers: {'Accept': 'text/html'}});
             if (!response.ok || new URL(response.url).pathname !== location.pathname) throw new Error('Request failed');
             const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const rows = page.querySelectorAll('#rsvp-user-candidates tbody tr');
+            const rows = page.querySelectorAll('#rsvp-guest-candidates tbody tr');
             if (!rows.length) throw new Error('Missing results');
             rows.forEach(row => {
-                const checkbox = row.querySelector('input[name="user_ids[]"]');
-                if (!checkbox || !Array.from(body.querySelectorAll('input[name="user_ids[]"]')).some(input => input.value === checkbox.value)) {
+                const checkbox = row.querySelector('input[name="guest_ids[]"]');
+                if (!checkbox || !Array.from(body.querySelectorAll('input[name="guest_ids[]"]')).some(input => input.value === checkbox.value)) {
                     body.appendChild(document.importNode(row, true));
                 }
             });

@@ -18,7 +18,7 @@ final class GuestController
 {
     private function invitation(string $token): Invitation
     {
-        return Invitation::with('event', 'slot', 'checkin', 'user', 'user.identityProfile', 'user.correspondenceProfile', 'guests')
+        return Invitation::with('event', 'slot', 'checkin', 'guest', 'guest.identityProfile', 'guest.correspondenceProfile', 'guests')
             ->where('token', $token)
             ->firstOrFail();
     }
@@ -33,7 +33,7 @@ final class GuestController
             $user !== null
             && ! $user->trashed()
             && ! $user->isRestricted()
-            && (int) $invitation->user_id === (int) $user->id
+            && (int) $invitation->guest_id === (int) $user->id
             && $invitation->eligible()
             && is_string($user->mobile)
             && hash_equals(
@@ -57,14 +57,14 @@ final class GuestController
         $verified = $user !== null
             && ! $user->trashed()
             && ! $user->isRestricted()
-            && (int) $invitation->user_id === (int) $user->id
+            && (int) $invitation->guest_id === (int) $user->id
             && is_string($user->mobile)
             && hash_equals(
                 (string) $invitation->mobile,
                 $user->mobile
             );
 
-        $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->user_id));
+        $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->guest_id));
         $answered = $invitation->response !== 'pending';
         $step = 1;
         $editing = false;
@@ -109,7 +109,7 @@ final class GuestController
             'slots' => $verified
                 ? $invitation->event->slots()
                     ->where('enabled', true)
-                    ->forUser((int) $invitation->user_id)
+                    ->forGuest((int) $invitation->guest_id)
                     ->where('starts_at', '>', now())
                     ->get()
                 : collect(),
@@ -118,7 +118,7 @@ final class GuestController
 
     private function draftKey(Invitation $invitation): string
     {
-        return 'rsvp.guests.'.$invitation->user_id.'.'.$invitation->id;
+        return 'rsvp.guests.'.$invitation->guest_id.'.'.$invitation->id;
     }
 
     public function companions(Request $request, string $token, CompanionDetails $details): RedirectResponse

@@ -64,7 +64,7 @@ class SlotManagementTest extends TestCase
 
     private function invite(Event $event, User $user): Invitation
     {
-        return Invitation::create(['event_id' => $event->id, 'user_id' => $user->id, 'mobile' => $user->mobile, 'guest_name' => $user->displayName(), 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => Str::random(12)]);
+        return Invitation::create(['event_id' => $event->id, 'guest_id' => $user->id, 'mobile' => $user->mobile, 'guest_name' => $user->displayName(), 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => Str::random(12)]);
     }
 
     private function data(Slot $slot): array
@@ -100,10 +100,10 @@ class SlotManagementTest extends TestCase
         $slot = $this->slotFixture($event, $gold);
         $all = $this->slotFixture($event);
         $user = $this->makeUser();
-        $this->assertEquals([$all->id], Slot::forUser($user->id)->pluck('id')->all());
+        $this->assertEquals([$all->id], Slot::forGuest($user->id)->pluck('id')->all());
         UserClubMembership::create(['user_id' => $user->id, 'club_level_id' => $gold->id]);
         Setting::updateOrCreate(['group' => 'accounts', 'key' => 'club_enabled'], ['value' => '0']);
-        $this->assertEquals([$all->id], Slot::forUser($user->id)->pluck('id')->all());
+        $this->assertEquals([$all->id], Slot::forGuest($user->id)->pluck('id')->all());
         $this->expectException(ValidationException::class);
         app(Reservations::class)->reserve($this->invite($event, $user), $slot->id, 0);
     }
@@ -203,13 +203,13 @@ class SlotManagementTest extends TestCase
         foreach ([$gold, $silver] as $level) {
             $user = $this->makeUser();
             UserClubMembership::create(['user_id' => $user->id, 'club_level_id' => $level->id]);
-            $this->assertTrue(Slot::forUser($user->id)->whereKey($slot->id)->exists());
+            $this->assertTrue(Slot::forGuest($user->id)->whereKey($slot->id)->exists());
             app(Reservations::class)->reserve($this->invite($event, $user), $slot->id, 0);
         }
         $this->assertSame(2, $slot->fresh()->reserved);
         $outsider = $this->makeUser();
         UserClubMembership::create(['user_id' => $outsider->id, 'club_level_id' => $bronze->id]);
-        $this->assertFalse(Slot::forUser($outsider->id)->whereKey($slot->id)->exists());
+        $this->assertFalse(Slot::forGuest($outsider->id)->whereKey($slot->id)->exists());
         $this->expectException(ValidationException::class);
         app(Reservations::class)->reserve($this->invite($event, $outsider), $slot->id, 0);
     }

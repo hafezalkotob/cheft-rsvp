@@ -2,11 +2,8 @@
 
 namespace Hafezalkotob\CheftRsvp\Services;
 
-use App\Models\UserAddress;
 use Hafezalkotob\CheftDispatch\Events\ShipmentChanged;
-use Hafezalkotob\CheftDispatch\Models\Batch;
 use Hafezalkotob\CheftDispatch\Models\Shipment;
-use Hafezalkotob\CheftDispatch\Services\Shipments;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Message;
@@ -15,6 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 final class InvitationDispatch
 {
+    /** @deprecated Use InvitationMethods::keys() for extensible method lists. */
     public const METHODS = ['printed', 'digital', 'sms'];
 
     public function launch(Event $event, array $ids, array $overrides = [], array $addresses = []): void
@@ -35,31 +33,20 @@ final class InvitationDispatch
                 if (! $i->eligible() || $i->response !== 'pending') {
                     Reservations::fail('guest_unavailable');
                 }
-                if (! app(EventAudience::class)->allows($e, (int) $i->user_id, true)) {
+                if (! app(EventAudience::class)->allows($e, (int) $i->guest_id, true)) {
                     Reservations::fail('event_level_mismatch');
                 }
-                $method = $overrides[$i->id] ?? app(EventAudience::class)->method($e, (int) $i->user_id);
-                if (! in_array($method, self::METHODS, true)) {
+                $methods = $overrides[$i->id] ?? app(EventAudience::class)->methods($e, (int) $i->guest_id);
+                $methods = is_array($methods) ? array_values(array_unique($methods)) : [$methods];
+                if (! $methods || array_diff($methods, app(InvitationMethods::class)->keys())) {
                     Reservations::fail('invalid_dispatch_method');
                 }
-                if ($method === 'digital' && blank($e->catalog_url)) {
-                    Reservations::fail('catalog_required');
+                $i->setRelation('event', $e);
+                foreach ($methods as $method) {
+                    app(InvitationMethods::class)->handler($method)->launch($i, ! empty($addresses[$i->id]) ? (int) $addresses[$i->id] : null);
                 }
-                if ($method === 'printed') {
-                    if (! class_exists(Shipment::class)) {
-                        Reservations::fail('dispatch_required');
-                    }
-                    $address = isset($addresses[$i->id]) && $addresses[$i->id] ? UserAddress::where('user_id', $i->user_id)->find($addresses[$i->id]) : $i->user->postalAddresses()->orderByDesc('is_default')->orderBy('id')->first();
-                    if (! $address || blank($address->address)) {
-                        Reservations::fail('address_required');
-                    }
-                    $batch = Batch::firstOrCreate(['source_type' => 'rsvp_event', 'source_id' => $e->id], ['title' => $e->title]);
-                    app(Shipments::class)->create($batch, $i->user, $address, __('cheft-rsvp::ui.printed_catalog'), 'rsvp_invitation', $i->id);
-                } else {
-                    app(Messages::class)->schedule($i, $method === 'digital' ? 'digital_invitation' : 'notice_invitation', now(), 'launch:'.$i->id);
-                }
-                $i->update(['invitation_method' => $method, 'launched_at' => now()]);
-                app(Reservations::class)->audit($i, 'invitation_launched', ['method' => $method]);
+                $i->update(['invitation_method' => $methods[0], 'invitation_methods' => $methods, 'launched_at' => now()]);
+                app(Reservations::class)->audit($i, 'invitation_launched', ['methods' => $methods]);
             }
         }, 3);
     }
@@ -79,7 +66,7 @@ final class InvitationDispatch
             return;
         }
         $i = Invitation::find($s->source_id);
-        if (! $i || $i->invitation_method !== 'printed' || ! $i->launched_at) {
+        if (! $i || ! in_array('printed', $i->invitation_methods ?: [$i->invitation_method], true) || ! $i->launched_at) {
             return;
         }
         Message::where('invitation_id', $i->id)->where('shipment_id', $s->id)->where('status', 'queued')
@@ -88,10 +75,10 @@ final class InvitationDispatch
             return;
         }
         // A delivery correction must not resend a notification already sent or uncertain.
-        if (Message::where('invitation_id', $i->id)->where('kind', 'printed_delivery')->whereIn('status', ['sent', 'sending', 'failed'])->exists()) {
+        if (Message::where('invitation_id', $i->id)->where('kind', 'printed_delivery')->whereIn('status', ['sent', 'sending', 'failed', 'uncertain'])->exists()) {
             return;
         }
-        app(Messages::class)->schedule($i, 'printed_delivery', $s->delivered_at->addHours(2), 'delivery:'.$s->id.':'.$s->revision, ['shipment_id' => $s->id, 'shipment_revision' => $s->revision]);
+        app(Messages::class)->schedule($i, 'printed_delivery', $s->delivered_at->addMinutes($i->event->delivery_notification_minutes ?? 120), 'delivery:'.$s->id.':'.$s->revision, ['shipment_id' => $s->id, 'shipment_revision' => $s->revision]);
     }
 
     public function recoverDeliveries(): void
@@ -103,7 +90,7 @@ final class InvitationDispatch
             ->whereNotExists(function ($query): void {
                 $query->selectRaw('1')->from('rsvp_messages')
                     ->whereColumn('rsvp_messages.shipment_id', 'dispatch_shipments.id')
-                    ->where(fn ($q) => $q->whereColumn('rsvp_messages.shipment_revision', 'dispatch_shipments.revision')->orWhereIn('rsvp_messages.status', ['sent', 'sending', 'failed']))
+                    ->where(fn ($q) => $q->whereColumn('rsvp_messages.shipment_revision', 'dispatch_shipments.revision')->orWhereIn('rsvp_messages.status', ['sent', 'sending', 'failed', 'uncertain']))
                     ->where('rsvp_messages.kind', 'printed_delivery');
             })->chunkById(200, function ($rows): void {
                 foreach ($rows as $s) {

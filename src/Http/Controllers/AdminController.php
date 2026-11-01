@@ -3,19 +3,17 @@
 namespace Hafezalkotob\CheftRsvp\Http\Controllers;
 
 use App\Models\ClubLevel;
-use App\Models\User;
+use App\Models\User as GuestAccount;
 use App\Services\Community\CommunityFeatures;
 use Carbon\CarbonImmutable;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Slot;
-use Hafezalkotob\CheftRsvp\Services\Messages;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -233,27 +231,27 @@ final class AdminController
         return redirect()->route('rsvp.admin.show', $event)->with('status', __('cheft-rsvp::ui.saved'));
     }
 
-    public function users(Request $request, Event $event): View
+    public function guests(Request $request, Event $event): View
     {
-        return $this->eventUsers($request, $event);
+        return $this->eventGuests($request, $event);
     }
 
-    private function eventUsers(Request $request, Event $event): View
+    private function eventGuests(Request $request, Event $event): View
     {
         $request->validate([
             'q' => 'nullable|string|max:100',
             'club_level_id' => 'nullable|integer|exists:club_levels,id',
             'picker' => 'nullable|in:1',
         ]);
-        $members = Invitation::where('event_id', $event->id)->select('user_id');
-        $users = User::whereIn('id', clone $members)->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(30, ['*'], 'members_page');
-        $candidates = User::whereNotIn('id', clone $members)->whereNull('restricted_at')->whereNotNull('mobile')
+        $members = Invitation::where('event_id', $event->id)->select('guest_id');
+        $guests = GuestAccount::whereIn('id', clone $members)->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(30, ['*'], 'members_page');
+        $candidates = GuestAccount::whereNotIn('id', clone $members)->whereNull('restricted_at')->whereNotNull('mobile')
             ->search((string) $request->input('q', ''))
             ->when($request->filled('club_level_id'), fn ($query) => $query->whereHas('clubMembership', fn ($membership) => $membership->where('club_level_id', $request->integer('club_level_id'))))
             ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')->withQueryString()->appends(['picker' => 1]);
         $clubLevels = app(CommunityFeatures::class)->club() ? ClubLevel::orderBy('position')->orderBy('id')->get() : collect();
 
-        return view('cheft-rsvp::admin.event-users', compact('event', 'users', 'candidates', 'clubLevels'));
+        return view('cheft-rsvp::admin.event-guests', compact('event', 'guests', 'candidates', 'clubLevels'));
     }
 
     public function invite(Request $r, ?Event $event = null): RedirectResponse
@@ -263,8 +261,8 @@ final class AdminController
         }
         $d = $r->validate([
             'event_id' => 'required|integer|exists:rsvp_events,id',
-            'user_ids' => 'required|array|min:1|max:200',
-            'user_ids.*' => 'required|integer|distinct|exists:users,id',
+            'guest_ids' => 'required|array|min:1|max:200',
+            'guest_ids.*' => 'required|integer|distinct|exists:users,id',
         ]);
 
         DB::transaction(function () use ($d, $event) {
@@ -282,16 +280,16 @@ final class AdminController
                 Reservations::fail('event_closed');
             }
 
-            $users = User::whereIn('id', $d['user_ids'])
+            $guests = GuestAccount::whereIn('id', $d['guest_ids'])
                 ->whereNull('restricted_at')
                 ->with('identityProfile')
                 ->get();
 
-            if ($users->count() !== count($d['user_ids'])) {
+            if ($guests->count() !== count($d['guest_ids'])) {
                 Reservations::fail('guest_unavailable');
             }
 
-            foreach ($users as $u) {
+            foreach ($guests as $u) {
                 if (! $u->mobile) {
                     Reservations::fail('guest_unavailable');
                 }
@@ -299,7 +297,7 @@ final class AdminController
                 $i = Invitation::firstOrCreate(
                     [
                         'event_id' => $e->id,
-                        'user_id' => $u->id,
+                        'guest_id' => $u->id,
                     ],
                     [
                         'mobile' => $u->mobile,
@@ -320,45 +318,24 @@ final class AdminController
         });
 
         if ($event) {
-            return redirect()->route('rsvp.admin.event.users', $event)->with('status', __('cheft-rsvp::ui.users_added'));
+            return redirect()->route('rsvp.admin.event.guests', $event)->with('status', __('cheft-rsvp::ui.guests_added'));
         }
 
         $redirect = Gate::allows('rsvp.report')
             ? redirect()->route('rsvp.admin.report', $d['event_id'])
-            : redirect()->route('rsvp.admin.event.users', $d['event_id']);
+            : redirect()->route('rsvp.admin.event.guests', $d['event_id']);
 
         return $redirect->with(
             'status',
-            __('cheft-rsvp::ui.users_added')
+            __('cheft-rsvp::ui.guests_added')
         );
     }
 
     public function resend(Invitation $invitation): RedirectResponse
     {
-        if (
-            ! $invitation->eligible()
-            || $invitation->event->status !== 'published'
-        ) {
-            Reservations::fail('guest_unavailable');
-        }
+        abort_unless(auth()->user()->can('users.view'), 403);
 
-        $key = 'rsvp:resend:'.$invitation->id;
-
-        if (RateLimiter::tooManyAttempts($key, 1)) {
-            Reservations::fail('otp_wait');
-        }
-
-        RateLimiter::hit($key, 60);
-
-        if ($invitation->event->response_deadline && $invitation->event->response_deadline->lte(now())) Reservations::fail('event_closed');
-        if (! app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->user_id)) Reservations::fail('event_level_mismatch');
-        if ($invitation->invitation_method === 'printed') Reservations::fail('printed_resend_blocked');
-        app(Messages::class)->queue($invitation, $invitation->invitation_method === 'digital' ? 'digital_invitation' : 'notice_invitation');
-
-        return back()->with(
-            'status',
-            __('cheft-rsvp::ui.invitations_queued')
-        );
+        return redirect()->route('rsvp.admin.invitation.history', [$invitation->event_id, $invitation]);
     }
 
     public function report(
@@ -394,7 +371,7 @@ final class AdminController
             'event',
             'checkin',
             'messages',
-            'user'
+            'guest'
         );
 
         if ($r->filled('q')) {

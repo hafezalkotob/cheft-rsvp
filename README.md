@@ -11,7 +11,7 @@ Namespace: `Hafezalkotob\CheftRsvp`
 ## امکانات
 
 - ایجاد رویداد و بازه‌های زمانی با ظرفیت مشخص
-- دعوت کاربران و ارسال پیامک دعوت‌نامه
+- دعوت میهمانان و ارسال پیامک دعوت‌نامه
 - مشاهده و پاسخ به دعوت‌نامه با حساب چفت
 - رزرو همراهان، تغییر رزرو و انصراف با کنترل ظرفیت و مهلت
 - کارت ورود، کد پذیرش و QR
@@ -88,14 +88,14 @@ php artisan cheft-rsvp:install
 | مجوز | کاربرد |
 | --- | --- |
 | `rsvp.manage` | مدیریت رویدادها و بازه‌ها |
-| `rsvp.invite` | دعوت کاربران و ارسال مجدد دعوت |
+| `rsvp.invite` | دعوت میهمانان و ارسال مجدد دعوت |
 | `rsvp.report` | مشاهده و خروجی گزارش |
 | `rsvp.checkin` | پذیرش و تأیید مهمان |
 | `rsvp.override` | دورزدن مجاز OTP و پذیرش استثنایی همراه با دلیل |
 | `settings.rsvp.view` | مشاهدهٔ تب تنظیمات |
 | `settings.rsvp.update` | مجوز به‌روزرسانی تنظیمات RSVP |
 
-دعوت از فهرست کاربران علاوه بر `rsvp.invite` به `users.view` نیاز دارد. برای استفاده از پنل مدیریت هسته، نقش مناسب را با `panel.access` تنظیم کنید.
+دعوت از فهرست میهمانان علاوه بر `rsvp.invite` به `users.view` نیاز دارد. برای استفاده از پنل مدیریت هسته، نقش مناسب را با `panel.access` تنظیم کنید.
 
 تب `/panel/settings?tab=rsvp` برای تعیین نقش‌های پذیرش است. ذخیرهٔ این تب علاوه بر `settings.rsvp.update` به `access.manage` نیاز دارد؛ در هستهٔ فعلی این اختیار متعلق به مدیر کل است.
 
@@ -197,7 +197,7 @@ php artisan vendor:publish --tag=cheft-rsvp-assets --force
 | مسیر | کاربرد |
 | --- | --- |
 | `/panel/rsvp` | رویدادها |
-| `/panel/rsvp/users` | دعوت کاربران |
+| `/panel/rsvp/events/{event}/guests` | دعوت میهمانان |
 | `/panel/rsvp/reports` | انتخاب رویداد برای گزارش |
 | `/reception/rsvp` | پذیرش مهمان |
 | `/panel/profile?tab=rsvp` | تب دعوت‌نامه‌های من در حساب کاربری |
@@ -261,3 +261,10 @@ php vendor/bin/phpunit vendor/hafezalkotob/cheft-rsvp/tests/Feature/RsvpTest.php
 ## مجوز
 
 MIT. مجوز کتابخانهٔ همراه jsQR در `resources/assets/jsQR-LICENSE.txt` قرار دارد.
+
+
+## نام‌گذاری میهمانان
+
+مدیریت میهمانان از `/panel/rsvp/events/{event}/guests` و نام مسیر `rsvp.admin.event.guests` انجام می‌شود. فرم انتخاب، شناسه حساب‌های هسته را در `guest_ids[]` ارسال می‌کند. دعوت‌نامه با ستون `guest_id` و رابطه `guest()` به همان جدول `users` هسته متصل است؛ حساب تکراری ساخته نمی‌شود. ستون‌ها و مجوزهای خود هسته مثل `users.view` و `UserClubMembership.user_id` تغییر نکرده‌اند.
+
+Migration جدید ارتباط قبلی را بدون حذف دعوت، همراه، پیامک یا سابقه به `guest_id` منتقل می‌کند. نام‌ها و مسیرهای قدیمی مدیریت میهمانان نگه داشته نشده‌اند. بعد از اعمال پچ، migrate، پاک‌سازی کش مسیر/نما و انتشار assets را اجرا کنید. اسکریپت قدیمی انتخاب میهمانان با `guest-picker.js` جایگزین شده است.

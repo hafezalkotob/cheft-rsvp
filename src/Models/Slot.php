@@ -47,9 +47,9 @@ class Slot extends Model
         return $this->hasMany(Checkin::class);
     }
 
-    public function scopeForUser(Builder $query, int $userId): void
+    public function scopeForGuest(Builder $query, int $guestId): void
     {
-        $levelId = app(SlotAudience::class)->levelId($userId);
+        $levelId = app(SlotAudience::class)->levelId($guestId);
         $query->where(function ($query) use ($levelId): void {
             $query->whereDoesntHave('clubLevels');
             if ($levelId !== null) {

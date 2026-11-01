@@ -1,6 +1,6 @@
                 <article class="rsvp-ticket" id="rsvp-ticket">
                     <div class="rsvp-ticket-details">
-                        <strong>{{ $invitation->companions > 0 ? __('cheft-rsvp::ui.ticket_holder_with_companions', ['name' => $invitation->user->salutationName()]) : $invitation->user->salutationName() }}</strong>
+                        <strong>{{ $invitation->companions > 0 ? __('cheft-rsvp::ui.ticket_holder_with_companions', ['name' => $invitation->guest->salutationName()]) : $invitation->guest->salutationName() }}</strong>
 
                         <p class="rsvp-ticket-slot">{{ $invitation->slot?->label() }}</p>
                         <p class="rsvp-ticket-venue">{{ $invitation->event->venue }}</p>

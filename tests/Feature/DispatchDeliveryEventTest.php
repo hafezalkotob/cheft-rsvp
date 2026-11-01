@@ -29,7 +29,7 @@ class DispatchDeliveryEventTest extends TestCase
         $u = $this->makeUser();
         $u->postalAddresses()->create(['title' => 'Home', 'address' => 'Street', 'building_number' => '1', 'unit' => '1']);
         $e = Event::create(['title' => 'Event', 'venue' => 'Venue', 'status' => 'published', 'timezone' => 'UTC']);
-        $i = $e->invitations()->create(['user_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => 'Recipient', 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'R123']);
+        $i = $e->invitations()->create(['guest_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => 'Recipient', 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'R123']);
         app(InvitationDispatch::class)->launch($e, [$i->id], [$i->id => 'printed']);
         $s = Shipment::firstOrFail();
         app(Shipments::class)->record($s, ['status' => 'delivered', 'occurred_at' => app(DatePresenter::class)->inputValue(now()), 'request_key' => (string) Str::uuid(), 'note' => '']);
@@ -43,11 +43,14 @@ class DispatchDeliveryEventTest extends TestCase
         config(['app.display_timezone' => 'Asia/Tehran']);
         $u = $this->makeUser();
         $e = Event::create(['title' => 'Event', 'venue' => 'Venue', 'status' => 'published', 'timezone' => 'UTC']);
-        $i = $e->invitations()->create(['user_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => 'Recipient', 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'LEGACY']);
+        $i = $e->invitations()->create(['guest_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => 'Recipient', 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'LEGACY']);
         $migration = require __DIR__.'/../../database/migrations/2026_11_01_000002_add_invitation_dispatch.php';
+        $channels = require __DIR__.'/../../database/migrations/2026_11_01_200000_expand_invitation_channels.php';
+        $channels->down();
         $migration->down();
         DB::table('rsvp_messages')->insert(['invitation_id' => $i->id, 'kind' => 'invitation', 'status' => 'sent', 'created_at' => now(), 'updated_at' => now()]);
         $migration->up();
+        $channels->up();
         $this->assertNotNull($i->fresh()->launched_at);
         $this->assertSame('sms', $i->fresh()->invitation_method);
     }

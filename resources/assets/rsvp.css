@@ -226,7 +226,7 @@
     margin: 0;
 }
 
-.rsvp-users-filters {
+.rsvp-guests-filters {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -234,7 +234,7 @@
     margin-block-end: 1.5rem;
 }
 
-.rsvp-users-filters>.form-field {
+.rsvp-guests-filters>.form-field {
     flex: 1 1 14rem;
 }
 

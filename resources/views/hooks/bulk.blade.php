@@ -52,7 +52,7 @@
                 {{ __('cheft-rsvp::ui.selection_hint') }}
             </p>
 
-            @error('user_ids')
+            @error('guest_ids')
                 <p class="field-error" role="alert">{{ $message }}</p>
             @enderror
         </form>

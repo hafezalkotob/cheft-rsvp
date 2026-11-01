@@ -2,6 +2,8 @@
 
 namespace Hafezalkotob\CheftRsvp\Models;
 
+use App\Models\SmsLog;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -13,7 +15,22 @@ class Message extends Model
 
     protected function casts(): array
     {
-        return ['sent_at' => 'immutable_datetime', 'available_at' => 'immutable_datetime'];
+        return ['sent_at' => 'immutable_datetime', 'available_at' => 'immutable_datetime', 'destination' => 'encrypted'];
+    }
+
+    public function smsLog(): BelongsTo
+    {
+        return $this->belongsTo(SmsLog::class, 'sms_log_id');
+    }
+
+    public function actor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'actor_id')->withTrashed();
+    }
+
+    public function deliveryStatus(): string
+    {
+        return $this->channel === 'sms' && $this->smsLog ? $this->smsLog->status : $this->status;
     }
 
     public function invitation(): BelongsTo

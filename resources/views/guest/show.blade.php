@@ -48,7 +48,7 @@
         </ol>
         <section data-rsvp-step="{{ $step }}">
         @if($step === 1)
-            <p><strong>{{ $invitation->user->salutationName() }}</strong></p>
+            <p><strong>{{ $invitation->guest->salutationName() }}</strong></p>
             <p class="rsvp-description">{{ filled($invitation->event->description) ? $invitation->event->description : __('cheft-rsvp::ui.default_invitation_text') }}</p>
             <p>{{ __('cheft-rsvp::ui.continue_hint') }}</p>
             <div class="ui-form-actions rsvp-card-actions">

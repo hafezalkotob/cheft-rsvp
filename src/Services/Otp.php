@@ -147,7 +147,7 @@ final class Otp
             Reservations::fail('otp_invalid');
         }
 
-        $invitation = Invitation::with('event', 'user')
+        $invitation = Invitation::with('event', 'guest')
             ->findOrFail($invitationId);
 
         if (

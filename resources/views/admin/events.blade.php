@@ -51,29 +51,17 @@
 
                     <td>
                         <x-ui.row-actions>
-                            @can('rsvp.invite')
-                                @can('users.view')
-                                    <x-ui.row-action icon="user" :href="route('rsvp.admin.event.users', $event)">{{ __('cheft-rsvp::ui.manage_users') }}</x-ui.row-action>
-                                @endcan
-                            @endcan
-                            @can('rsvp.manage')
-                                <x-ui.row-action icon="settings"
-                                    href="{{ route('rsvp.admin.show', $event) }}"
-                                >
-                                    {{ __('cheft-rsvp::ui.manage_slots') }}
-                                </x-ui.row-action>
-                            @endcan
-
                             @can('rsvp.manage')
                                 <x-ui.row-action icon="edit" data-ui-dialog-open="rsvp-event-edit-{{ $event->id }}">{{ __('cheft-rsvp::ui.edit') }}</x-ui.row-action>
+                                <x-ui.row-action icon="settings" :href="route('rsvp.admin.show', $event)">{{ __('cheft-rsvp::ui.manage_slots') }}</x-ui.row-action>
                             @endcan
-
+                            @can('rsvp.invite')
+                                @can('users.view')
+                                    <x-ui.row-action icon="user" :href="route('rsvp.admin.event.guests', $event)">{{ __('cheft-rsvp::ui.manage_guests') }}</x-ui.row-action>
+                                @endcan
+                            @endcan
                             @can('rsvp.report')
-                                <x-ui.row-action icon="chart" :aria-label="__('cheft-rsvp::ui.report')"
-                                    href="{{ route('rsvp.admin.report', $event) }}"
-                                >
-                                    {{ __('ui.actions.report') }}
-                                </x-ui.row-action>
+                                <x-ui.row-action icon="chart" :aria-label="__('cheft-rsvp::ui.report')" :href="route('rsvp.admin.report', $event)">{{ __('ui.actions.report') }}</x-ui.row-action>
                             @endcan
                         </x-ui.row-actions>
                     </td>

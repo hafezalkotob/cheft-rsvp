@@ -4,6 +4,7 @@ namespace Hafezalkotob\CheftRsvp\Console;
 
 use Hafezalkotob\CheftRsvp\Jobs\SendMessage;
 use Hafezalkotob\CheftRsvp\Models\Message;
+use Hafezalkotob\CheftRsvp\Services\InvitationDispatch;
 use Illuminate\Console\Command;
 
 final class DispatchPending extends Command
@@ -14,7 +15,9 @@ final class DispatchPending extends Command
 
     public function handle(): int
     {
-        app(\Hafezalkotob\CheftRsvp\Services\InvitationDispatch::class)->recoverDeliveries();
+        app(InvitationDispatch::class)->recoverDeliveries();
+        // A terminated worker may have submitted the message. Never auto-retry it.
+        Message::where('status', 'sending')->where('updated_at', '<', now()->subMinutes(5))->update(['status' => 'uncertain', 'error' => 'WorkerOutcomeUnknown']);
         $count = 0;
         Message::where('status', 'queued')->where(fn ($q) => $q->whereNull('available_at')->orWhere('available_at', '<=', now()))->where('created_at', '<', now()->subMinute())->chunkById(200, function ($messages) use (&$count) {
             foreach ($messages as $message) {

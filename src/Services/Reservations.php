@@ -31,7 +31,7 @@ final class Reservations
             if (! $slot->enabled || now()->gte($slot->starts_at)) {
                 self::fail('slot_unavailable');
             }
-            if (! app(SlotAudience::class)->allows($slot, (int) $i->user_id)) {
+            if (! app(SlotAudience::class)->allows($slot, (int) $i->guest_id)) {
                 self::fail('slot_level_mismatch');
             }
             if ($guests !== null && count($guests) !== $companions) {

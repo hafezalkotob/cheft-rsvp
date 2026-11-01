@@ -2,7 +2,7 @@
 
 namespace Hafezalkotob\CheftRsvp\Models;
 
-use App\Models\User;
+use App\Models\User as GuestAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -16,7 +16,7 @@ class Invitation extends Model
 
     protected function casts(): array
     {
-        return ['confirmed_at' => 'immutable_datetime', 'companions' => 'integer', 'launched_at' => 'immutable_datetime'];
+        return ['confirmed_at' => 'immutable_datetime', 'companions' => 'integer', 'guest_id' => 'integer', 'launched_at' => 'immutable_datetime', 'invitation_methods' => 'array'];
     }
 
     protected $hidden = ['token', 'card_token'];
@@ -31,9 +31,9 @@ class Invitation extends Model
         return $this->belongsTo(Event::class);
     }
 
-    public function user(): BelongsTo
+    public function guest(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(GuestAccount::class, 'guest_id');
     }
 
     public function slot(): BelongsTo
@@ -58,7 +58,7 @@ class Invitation extends Model
 
     public function eligible(): bool
     {
-        return $this->user && ! $this->user->isRestricted() && $this->user->mobile === $this->mobile;
+        return $this->guest && ! $this->guest->isRestricted() && $this->guest->mobile === $this->mobile;
     }
 
     public function attendance(): string

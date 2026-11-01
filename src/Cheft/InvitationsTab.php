@@ -34,6 +34,6 @@ final class InvitationsTab implements UserProfileTab
         abort_unless($this->canView($actor, $subject), 403);
 
         return ['invitations' => Invitation::with(['event', 'slot', 'checkin'])
-            ->where('user_id', $subject->id)->latest()->paginate(20)->withQueryString()];
+            ->where('guest_id', $subject->id)->latest()->paginate(20)->withQueryString()];
     }
 }

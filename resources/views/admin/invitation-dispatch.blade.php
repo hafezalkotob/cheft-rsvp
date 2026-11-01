@@ -1,59 +1,47 @@
-
 @extends('cheft-rsvp::layouts.panel')
 @section('rsvp-content')
 <x-ui.page :title="__('cheft-rsvp::ui.dispatch_preview')" :description="$event->title">
-<x-slot:actions><x-ui.button variant="secondary" :href="route('rsvp.admin.event.users',$event)">{{ __('cheft-rsvp::ui.manage_users') }}</x-ui.button>
-@can('rsvp.manage')<x-ui.button variant="secondary" :href="route('rsvp.admin.invitation.plan',$event)">{{ __('cheft-rsvp::ui.invitation_plan') }}</x-ui.button>
-@endcan
-@can('dispatch.view')<x-ui.button variant="secondary" :href="route('dispatch.batches')">{{ __('cheft-rsvp::ui.manage_dispatch') }}</x-ui.button>
-@endcan</x-slot:actions>
-<p class="field-hint">{{ __('cheft-rsvp::ui.plan_hint') }} {{ __('cheft-rsvp::ui.printed_hint') }}</p>
+<x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
+<x-slot:actions>@can('dispatch.view')<x-ui.button variant="secondary" :href="route('dispatch.batches')">{{ __('cheft-rsvp::ui.manage_dispatch') }}</x-ui.button>@endcan</x-slot:actions>
+<p class="field-hint">{{ __('cheft-rsvp::ui.dispatch_workflow_hint') }}</p>
+<div class="ui-form-toolbar">
+@foreach($counts as $state=>$count)<a class="button button-secondary" href="{{ route('rsvp.admin.invitation.preview',[$event,'state'=>$state==='total'?null:$state]) }}">{{ __('cheft-rsvp::ui.count_'.$state) }}: {{ $count }}</a>@endforeach
+</div>
+<form method="GET" class="ui-form-toolbar">
+<x-ui.input name="q" type="search" :label="__('cheft-rsvp::ui.search')" :value="request('q')" :old-input="false" maxlength="100" />
+<x-ui.select name="state" :label="__('cheft-rsvp::ui.dispatch_status')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach(['pending','launched','answered','missing_address','attention'] as $state)<option value="{{ $state }}" @selected(request('state')===$state)>{{ __('cheft-rsvp::ui.count_'.$state) }}</option>@endforeach</x-ui.select>
+<x-ui.select name="club_level_id" :label="__('cheft-rsvp::ui.club_level_filter')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach($levels as $level)<option value="{{ $level->id }}" @selected((string)request('club_level_id')===(string)$level->id)>{{ $level->title() }}</option>@endforeach</x-ui.select>
+<x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.filter') }}</x-ui.button>
+</form>
 <form method="POST" action="{{ route('rsvp.admin.invitation.launch',$event) }}" class="ui-form-stack">
-@csrf
-<x-ui.table :caption="__('cheft-rsvp::ui.title')" class="ui-table--fit"><x-slot:head><tr><th>{{ __('cheft-rsvp::ui.select_recipient') }}</th><th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.club_level_filter') }}</th><th>{{ __('cheft-rsvp::ui.invitation_method') }}</th><th>{{ __('cheft-rsvp::ui.destination') }}</th><th>{{ __('cheft-rsvp::ui.dispatch_status') }}</th><th>{{ __('cheft-rsvp::ui.messages_status') }}</th></tr></x-slot:head>
-@foreach($invitations as $i)
+@csrf <x-ui.edit-errors />
+<x-ui.table class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.dispatch_preview')">
+<x-slot:head><tr><th>{{ __('cheft-rsvp::ui.select_recipient') }}</th><th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.invitation_methods') }}</th><th>{{ __('cheft-rsvp::ui.dispatch_status') }}</th><th>{{ __('cheft-rsvp::ui.actions') }}</th></tr></x-slot:head>
+@forelse($invitations as $i)
 @php
-$allowed=$i->eligible() && app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($event,(int)$i->user_id);
-$method=$i->invitation_method ?? app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->method($event,(int)$i->user_id);
+$allowed=$i->eligible() && app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($event,(int)$i->guest_id);
+$methods=$i->invitation_methods ?: ($i->launched_at ? [$i->invitation_method] : app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->methods($event,(int)$i->guest_id));
 $shipment=$shipments->get($i->id);
 @endphp
-<tr><td>
-@if(!$i->launched_at && $allowed && $i->response==='pending')<input type="checkbox" name="invitation_ids[]" value="{{ $i->id }}" aria-label="{{ ($i->user?->displayName() ?? $i->guest_name) }}">
-@endif</td>
-<td>@if($i->user)<x-ui.user-name :user="$i->user" />
-@else {{ $i->guest_name }}
-@endif<br><bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($i->mobile) }}</bdi></td><td>{{ $i->user?->clubMembership?->level?->title() }}</td>
-<td>
-@if($i->launched_at){{ __('cheft-rsvp::ui.'.$method) }}
-@else<x-ui.select :id="'send-method-'.$i->id" :name="'methods['.$i->id.']'" :label="__('cheft-rsvp::ui.invitation_method')">
-@foreach(['printed','digital','sms'] as $choice)<option value="{{ $choice }}"
-@selected(old('methods.'.$i->id,$method)===$choice)>{{ __('cheft-rsvp::ui.'.$choice) }}</option>
-@endforeach</x-ui.select>
-@endif</td>
-<td>
-@if(!$i->launched_at)<x-ui.select :id="'send-address-'.$i->id" :name="'addresses['.$i->id.']'" :label="__('cheft-rsvp::ui.destination')"><option value="">{{ __('cheft-rsvp::ui.default') }}</option>
-@foreach(($i->user?->postalAddresses ?? collect()) as $address)<option value="{{ $address->id }}"
-@selected((string)old('addresses.'.$i->id)===(string)$address->id)>{{ $address->title }} — {{ $address->address }}</option>
-@endforeach</x-ui.select>
-@if((!$i->user || $i->user->postalAddresses->isEmpty()))<p class="field-hint">{{ __('cheft-rsvp::ui.no_address') }}</p>
-@endif
-@elseif($shipment){{ $shipment->address_snapshot['address'] ?? '' }}
-@endif</td>
+<tr><td>@if(!$i->launched_at && $allowed && $i->response==='pending')
+<input type="hidden" name="methods_present[{{ $i->id }}]" value="1"><x-ui.checkbox :id="'recipient-'.$i->id" name="invitation_ids[]" :value="$i->id" :label="$i->guest_name" :hide-label="true" :checked="in_array($i->id,old('invitation_ids',[]))" />@endif</td>
+<td>@if($i->guest)<x-ui.user-name :user="$i->guest" />@else {{ $i->guest_name }}@endif<br><bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($i->mobile) }}</bdi><br>{{ $i->guest?->clubMembership?->level?->title() }}</td>
+<td>@if(!$i->launched_at && $allowed && $i->response==='pending')
+<input type="hidden" name="methods_present[{{ $i->id }}]" value="1">
+@foreach($methodDefinitions as $key=>$definition)<x-ui.checkbox :id="'recipient-'.$i->id.'-'.$key" :name="'methods['.$i->id.'][]'" :value="$key" :label="__($definition['label'])" :checked="in_array($key,old('methods.'.$i->id,$methods))" />@endforeach
+<details><summary>{{ __('cheft-rsvp::ui.destination') }}</summary><x-ui.select :id="'address-'.$i->id" :name="'addresses['.$i->id.']'" :label="__('cheft-rsvp::ui.destination')"><option value="">{{ __('cheft-rsvp::ui.default') }}</option>@foreach(($i->guest?->postalAddresses ?? collect()) as $address)<option value="{{ $address->id }}" @selected((string)old('addresses.'.$i->id)===(string)$address->id)>{{ $address->title }} — {{ $address->address }}</option>@endforeach</x-ui.select></details>
+@if(in_array('printed',$methods) && (!$i->guest || $i->guest->postalAddresses->isEmpty()))<p class="field-error">{{ __('cheft-rsvp::ui.address_required') }}</p>@endif
+@else @foreach($methods as $method)<p>{{ __($methodDefinitions[$method]['label']??'cheft-rsvp::ui.'.$method) }}</p>@endforeach @endif
+@if(in_array('digital',$methods) && !$i->guest?->email_verified_at)<p class="field-hint">{{ __('cheft-rsvp::ui.email_omitted') }}</p>@endif</td>
 <td>{{ __('cheft-rsvp::ui.'.($i->launched_at?'launch_done':($i->response!=='pending'?'already_answered':($allowed?'launch_pending':'not_eligible')))) }}
-@if($shipment)<br>
-@can('dispatch.view')<a class="link" href="{{ route('dispatch.show',$shipment) }}">{{ __('cheft-rsvp::ui.shipment') }} #{{ $shipment->id }}</a>
-@endcan <br>{{ __('cheft-dispatch::ui.'.$shipment->status) }}
-@endif</td>
-<td>
-@if($message=$i->messages->first()){{ __('cheft-rsvp::ui.'.$message->status) }}
-@if($message->available_at)<br>{{ __('cheft-rsvp::ui.due_at') }}: {{ app(\App\Support\DatePresenter::class)->dateTime($message->available_at) }}
-@endif
-@else {{ __('cheft-rsvp::ui.no_message') }}
-@endif</td></tr>
-@endforeach
+@if($shipment)<br>{{ __('cheft-dispatch::ui.'.$shipment->status) }}@can('dispatch.view')<br><a class="link" href="{{ route('dispatch.show',$shipment) }}">{{ __('cheft-rsvp::ui.shipment') }} #{{ $shipment->id }}</a>@endcan @endif
+@if($message=$i->messages->first())<br>{{ __('cheft-rsvp::ui.latest_message') }}: {{ $message->smsLog ? __('sms.statuses.'.$message->deliveryStatus()) : __('cheft-rsvp::ui.'.$message->status) }}@endif</td>
+<td><x-ui.button variant="secondary" :href="route('rsvp.admin.invitation.history',[$event,$i])">{{ __('cheft-rsvp::ui.history') }}</x-ui.button></td></tr>
+@empty<tr><td colspan="5">{{ __('cheft-rsvp::ui.empty') }}</td></tr>@endforelse
 </x-ui.table>
+<x-ui.checkbox id="all-pending" name="all_pending" value="1" :label="__('cheft-rsvp::ui.all_pending_label',['count'=>$counts['pending']])" :hint="__('cheft-rsvp::ui.all_pending_hint')" />
 <x-ui.checkbox id="launch-confirmation" name="confirmed" value="1" :label="__('cheft-rsvp::ui.launch_confirmation')" />
-<div class="ui-form-actions"><x-ui.button type="submit" :disabled="$event->status!=='published'">{{ __('cheft-rsvp::ui.launch_selected') }}</x-ui.button></div>
+<div class="ui-form-actions"><x-ui.button type="submit" :disabled="$event->status!=='published' || !$counts['pending']">{{ __('cheft-rsvp::ui.launch_selected') }}</x-ui.button></div>
 </form><x-ui.pagination :paginator="$invitations" />
 </x-ui.page>
 @endsection

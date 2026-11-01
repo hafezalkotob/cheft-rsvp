@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Queue;
 use Tests\Concerns\InteractsWithAccess;
 use Tests\TestCase;
 
-class EventUsersTest extends TestCase
+class EventGuestsTest extends TestCase
 {
     use InteractsWithAccess, RefreshDatabase;
 
@@ -25,16 +25,16 @@ class EventUsersTest extends TestCase
         $user = $this->makeUser();
         $a = Event::create(['title' => 'Event A', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
         $b = Event::create(['title' => 'Event B', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
-        $this->actingAs($root)->get(route('rsvp.admin.event.users', $a))->assertOk()->assertSee('Event A');
-        $url = route('rsvp.admin.event.users.store', $a);
-        $this->post($url, ['event_id' => $b->id, 'user_ids' => [$user->id]])->assertRedirect(route('rsvp.admin.event.users', $a));
-        $this->post($url, ['user_ids' => [$user->id]])->assertSessionHasNoErrors();
-        $this->assertSame(1, Invitation::where('event_id', $a->id)->where('user_id', $user->id)->count());
+        $this->actingAs($root)->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertSee('Event A');
+        $url = route('rsvp.admin.event.guests.store', $a);
+        $this->post($url, ['event_id' => $b->id, 'guest_ids' => [$user->id]])->assertRedirect(route('rsvp.admin.event.guests', $a));
+        $this->post($url, ['guest_ids' => [$user->id]])->assertSessionHasNoErrors();
+        $this->assertSame(1, Invitation::where('event_id', $a->id)->where('guest_id', $user->id)->count());
         $this->assertSame(0, Invitation::where('event_id', $b->id)->count());
-        $this->get(route('rsvp.admin.event.users', $a))->assertOk()->assertViewHas('users', fn ($users) => $users->contains('id', $user->id))->assertViewHas('candidates', fn ($users) => ! $users->contains('id', $user->id));
+        $this->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertViewHas('guests', fn ($guests) => $guests->contains('id', $user->id))->assertViewHas('candidates', fn ($guests) => ! $guests->contains('id', $user->id));
         Queue::assertNothingPushed();
-        $this->actingAs($user)->get(route('rsvp.admin.event.users', $a))->assertForbidden();
-        $this->post($url, ['user_ids' => [$root->id]])->assertForbidden();
+        $this->actingAs($user)->get(route('rsvp.admin.event.guests', $a))->assertForbidden();
+        $this->post($url, ['guest_ids' => [$root->id]])->assertForbidden();
     }
 
     public function test_picker_filters_by_club_level_and_search_without_filtering_existing_members(): void
@@ -47,9 +47,9 @@ class EventUsersTest extends TestCase
         $level = ClubLevel::create(['slug' => 'gold', 'title_translations' => ['fa_IR' => 'گلد'], 'is_active' => true]);
         UserClubMembership::create(['user_id' => $a->id, 'club_level_id' => $level->id]);
         $event = Event::create(['title' => 'Filtered event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
-        $this->get(route('rsvp.admin.event.users', [$event, 'picker' => 1, 'club_level_id' => $level->id, 'q' => 'Picker']))->assertOk()
-            ->assertSee('data-rsvp-user-reopen', false)
-            ->assertViewHas('candidates', fn ($users) => $users->contains('id', $a->id) && ! $users->contains('id', $b->id))
-            ->assertViewHas('users', fn ($users) => $users->isEmpty());
+        $this->get(route('rsvp.admin.event.guests', [$event, 'picker' => 1, 'club_level_id' => $level->id, 'q' => 'Picker']))->assertOk()
+            ->assertSee('data-rsvp-guest-reopen', false)
+            ->assertViewHas('candidates', fn ($guests) => $guests->contains('id', $a->id) && ! $guests->contains('id', $b->id))
+            ->assertViewHas('guests', fn ($guests) => $guests->isEmpty());
     }
 }

@@ -61,12 +61,12 @@ class InvitationDispatchTest extends TestCase
     {
         $u ??= $this->makeUser();
 
-        return $e->invitations()->create(['user_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => $u->displayName(), 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'R'.Str::upper(Str::random(12))]);
+        return $e->invitations()->create(['guest_id' => $u->id, 'mobile' => $u->mobile, 'guest_name' => $u->displayName(), 'token' => Str::random(12), 'card_token' => Str::random(64), 'code' => 'R'.Str::upper(Str::random(12))]);
     }
 
     private function address(Invitation $i)
     {
-        return $i->user->postalAddresses()->create(['title' => 'Home', 'address' => 'Private street', 'building_number' => '1', 'unit' => '2', 'postal_code' => '1234567890', 'is_default' => true]);
+        return $i->guest->postalAddresses()->create(['title' => 'Home', 'address' => 'Private street', 'building_number' => '1', 'unit' => '2', 'postal_code' => '1234567890', 'is_default' => true]);
     }
 
     private function deliver(Shipment $s, string $status = 'delivered', string $note = ''): void
@@ -98,9 +98,11 @@ class InvitationDispatchTest extends TestCase
         $this->post(route('rsvp.admin.invitation.launch', $e), $data)->assertSessionHasNoErrors();
         $this->post(route('rsvp.admin.invitation.launch', $e), $data)->assertSessionHasNoErrors();
         $this->assertDatabaseCount('dispatch_shipments', 1);
-        $this->assertDatabaseCount('rsvp_messages', 2);
+        $this->assertDatabaseCount('rsvp_messages', 3);
+        $this->assertSame(2, Message::where('channel', 'sms')->count());
         $this->assertSame('printed', $a->fresh()->invitation_method);
-        $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk()->assertSee('Private street');
+        $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk();
+        $this->get(route('rsvp.admin.invitation.history', [$e, $a]))->assertOk()->assertSee('Private street');
     }
 
     public function test_failed_physical_destination_rolls_back_every_selected_launch(): void
@@ -210,13 +212,13 @@ class InvitationDispatchTest extends TestCase
         $e->clubLevels()->attach($gold, ['method' => 'digital']);
         $i = $this->invitation($e);
         $slot = $e->slots()->create(['starts_at' => now()->addDay(), 'ends_at' => now()->addDay()->addHour(), 'capacity' => 10, 'enabled' => true]);
-        $this->actingAs($i->user)->get(route('rsvp.guest.show', $i->token))->assertOk()->assertSee(__('cheft-rsvp::ui.event_level_mismatch'))->assertDontSee('data-rsvp-step', false);
+        $this->actingAs($i->guest)->get(route('rsvp.guest.show', $i->token))->assertOk()->assertSee(__('cheft-rsvp::ui.event_level_mismatch'))->assertDontSee('data-rsvp-step', false);
         $this->post(route('rsvp.guest.reserve', $i->token), ['slot_id' => $slot->id, 'companions' => 0, 'has_companions' => '0'])->assertSessionHasErrors('rsvp');
-        UserClubMembership::create(['user_id' => $i->user_id, 'club_level_id' => $gold->id]);
-        $this->assertTrue(app(EventAudience::class)->allows($e, $i->user_id));
-        $this->assertSame('digital', app(EventAudience::class)->method($e, $i->user_id));
+        UserClubMembership::create(['user_id' => $i->guest_id, 'club_level_id' => $gold->id]);
+        $this->assertTrue(app(EventAudience::class)->allows($e, $i->guest_id));
+        $this->assertSame('digital', app(EventAudience::class)->method($e, $i->guest_id));
         app(Reservations::class)->reserve($i, $slot->id, 0);
-        UserClubMembership::where('user_id', $i->user_id)->delete();
+        UserClubMembership::where('user_id', $i->guest_id)->delete();
         $this->get(route('rsvp.guest.show', $i->token))->assertOk()->assertSee('rsvp-ticket', false);
     }
 
@@ -255,7 +257,7 @@ class InvitationDispatchTest extends TestCase
     {
         $e = $this->event();
         $i = $this->invitation($e);
-        $i->user->delete();
+        $i->guest->delete();
         $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk()->assertSee(__('cheft-rsvp::ui.not_eligible'));
     }
 }
