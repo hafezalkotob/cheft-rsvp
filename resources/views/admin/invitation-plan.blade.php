@@ -7,7 +7,7 @@
 @csrf @method('PUT')
 <x-ui.edit-errors />
 <x-ui.switch :inline="true" name="restrict_club_levels" :label="__('cheft-rsvp::ui.restrict_club_levels')" :checked="old('restrict_club_levels',$event->restrict_club_levels)" />
-<fieldset><legend>{{ __('cheft-rsvp::ui.default_invitation_method') }}</legend>
+<fieldset class="ui-form-section"><legend>{{ __('cheft-rsvp::ui.default_invitation_method') }}</legend>
 <div class="ui-form-toolbar">
 @foreach($methodDefinitions as $key=>$definition)
 <x-ui.checkbox :id="'default-'.$key" name="default_invitation_methods[]" :value="$key" :label="__($definition['label'])" :checked="in_array($key,old('default_invitation_methods',$event->default_invitation_methods ?: [$event->default_invitation_method]))" />
@@ -18,7 +18,7 @@
 <x-ui.input name="delivery_notification_minutes" type="number" :label="__('cheft-rsvp::ui.delivery_delay')" :value="$event->delivery_notification_minutes ?? 120" min="0" max="10080" required />
 </div>
 <p class="field-hint">{{ __('cheft-rsvp::ui.level_rule_hint') }}</p>
-<x-ui.table class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.invitation_plan')">
+<x-ui.table class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.invitation_plan')">
 <x-slot:head><tr><th>{{ __('cheft-rsvp::ui.allowed_level') }}</th><th>{{ __('cheft-rsvp::ui.invitation_methods') }}</th></tr></x-slot:head>
 @foreach($levels as $level)
 @php

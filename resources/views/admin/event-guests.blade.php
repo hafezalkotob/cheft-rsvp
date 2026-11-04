@@ -5,7 +5,7 @@
     <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
     <x-slot:actions>
     <x-ui.button data-ui-dialog-open="rsvp-guest-picker" :disabled="$event->status === 'closed'">{{ __('cheft-rsvp::ui.select_guest') }}</x-ui.button></x-slot:actions>
-    <x-ui.table class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.manage_guests')">
+    <x-ui.table class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.manage_guests')">
         <x-slot:head><tr><th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th><th>{{ __('cheft-rsvp::ui.club_level_filter') }}</th></tr></x-slot:head>
         @forelse($guests as $guest)
             <tr><td><x-ui.user-name :user="$guest" /></td><td><bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($guest->mobile) }}</bdi></td><td>@if($guest->clubMembership?->level)<x-ui.club-level :level="$guest->clubMembership->level" />@endif</td></tr>
@@ -31,7 +31,7 @@
         <input type="hidden" name="_guest_picker" value="1">
         <x-ui.edit-errors />
         <p class="field-hint" role="status">{{ __('cheft-rsvp::ui.matching_guests', ['count' => $candidates->total()]) }}</p>
-        <x-ui.table id="rsvp-guest-candidates" class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.select_guests')">
+        <x-ui.table id="rsvp-guest-candidates" class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.select_guests')">
             <x-slot:head><tr>@include('cheft-rsvp::hooks.select-header')<th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th></tr></x-slot:head>
             @forelse($candidates as $guest)
                 <tr><td><input type="checkbox" name="guest_ids[]" form="rsvp-bulk" value="{{ $guest->id }}" aria-label="{{ __('cheft-rsvp::ui.select') }} {{ $guest->displayName() }}"></td><td><x-ui.user-name :user="$guest" /></td><td><bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($guest->mobile) }}</bdi></td></tr>

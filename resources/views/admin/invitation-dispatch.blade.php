@@ -4,10 +4,10 @@
 <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
 <x-slot:actions>@can('dispatch.view')<x-ui.button variant="secondary" :href="route('dispatch.batches')">{{ __('cheft-rsvp::ui.manage_dispatch') }}</x-ui.button>@endcan</x-slot:actions>
 <p class="field-hint">{{ __('cheft-rsvp::ui.dispatch_workflow_hint') }}</p>
-<div class="ui-form-toolbar">
-@foreach($counts as $state=>$count)<a class="button button-secondary" href="{{ route('rsvp.admin.invitation.preview',[$event,'state'=>$state==='total'?null:$state]) }}">{{ __('cheft-rsvp::ui.count_'.$state) }}: {{ $count }}</a>@endforeach
-</div>
-<form method="GET" class="ui-form-toolbar">
+<x-ui.status-tabs :label="__('cheft-rsvp::ui.dispatch_status')">
+@foreach($counts as $state=>$count)<a class="ui-page-tab" aria-current="{{ request('state')===$state || ($state==='total' && !request('state')) ? 'page':'false' }}" href="{{ route('rsvp.admin.invitation.preview',[$event,'state'=>$state==='total'?null:$state]) }}">{{ __('cheft-rsvp::ui.count_'.$state) }}: {{ $count }}</a>@endforeach
+</x-ui.status-tabs>
+<form method="GET" class="ui-form-toolbar ui-filter-bar">
 <x-ui.input name="q" type="search" :label="__('cheft-rsvp::ui.search')" :value="request('q')" :old-input="false" maxlength="100" />
 <x-ui.select name="state" :label="__('cheft-rsvp::ui.dispatch_status')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach(['pending','launched','answered','missing_address','attention'] as $state)<option value="{{ $state }}" @selected(request('state')===$state)>{{ __('cheft-rsvp::ui.count_'.$state) }}</option>@endforeach</x-ui.select>
 <x-ui.select name="club_level_id" :label="__('cheft-rsvp::ui.club_level_filter')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach($levels as $level)<option value="{{ $level->id }}" @selected((string)request('club_level_id')===(string)$level->id)>{{ $level->title() }}</option>@endforeach</x-ui.select>
@@ -15,7 +15,7 @@
 </form>
 <form method="POST" action="{{ route('rsvp.admin.invitation.launch',$event) }}" class="ui-form-stack">
 @csrf <x-ui.edit-errors />
-<x-ui.table class="ui-table--fit ui-table--scroll" :caption="__('cheft-rsvp::ui.dispatch_preview')">
+<x-ui.table class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.dispatch_preview')">
 <x-slot:head><tr><th>{{ __('cheft-rsvp::ui.select_recipient') }}</th><th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.invitation_methods') }}</th><th>{{ __('cheft-rsvp::ui.dispatch_status') }}</th><th>{{ __('cheft-rsvp::ui.actions') }}</th></tr></x-slot:head>
 @forelse($invitations as $i)
 @php
