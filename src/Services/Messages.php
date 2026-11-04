@@ -2,6 +2,7 @@
 
 namespace Hafezalkotob\CheftRsvp\Services;
 
+use Hafezalkotob\CheftDispatch\Models\Shipment;
 use Hafezalkotob\CheftRsvp\Jobs\SendMessage;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Message;
@@ -37,10 +38,19 @@ final class Messages
             if (! in_array($message->kind, ['invitation', 'notice_invitation', 'digital_invitation', 'printed_delivery'], true) || ! $confirmed) {
                 Reservations::fail('resend_confirm_required');
             }
-            if ($i->messages()->whereIn('status', ['queued', 'sending'])->exists() || $i->messages()->whereNotNull('resend_of')->where('created_at', '>', now()->subMinute())->exists()) {
+            $sameOperation = $i->messages()->where('channel', $message->channel)->where('kind', $message->kind);
+            if ((clone $sameOperation)->whereIn('status', ['queued', 'sending'])->exists() || (clone $sameOperation)->whereNotNull('resend_of')->where('created_at', '>', now()->subMinute())->exists()) {
                 Reservations::fail('otp_wait');
             }
             $source = ['channel' => $message->channel, 'resend_of' => $message->id, 'shipment_id' => $message->shipment_id, 'shipment_revision' => $message->shipment_revision];
+            if ($message->kind === 'printed_delivery') {
+                $shipment = class_exists(Shipment::class) ? Shipment::whereKey($message->shipment_id)->lockForUpdate()->first() : null;
+                if (! $shipment || $shipment->source_type !== 'rsvp_invitation' || (int) $shipment->source_id !== (int) $i->id || $shipment->status !== 'delivered' || ! $shipment->delivered_at) {
+                    Reservations::fail('delivery_required');
+                }
+                // Explicit resend uses the current valid delivery. Automatic correction stays silent.
+                $source['shipment_revision'] = $shipment->revision;
+            }
             if ($message->channel === 'email') {
                 if (! $i->guest->email_verified_at || ! filter_var($i->guest->email, FILTER_VALIDATE_EMAIL)) {
                     Reservations::fail('verified_email_required');

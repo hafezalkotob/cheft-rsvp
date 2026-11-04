@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'delivery_required' => 'The shipment must be delivered before its delivery notice can be resent.',
     'default' => 'Default',
     'invitation_plan' => 'Invitation plan',
     'dispatch_preview' => 'Dispatch preview',

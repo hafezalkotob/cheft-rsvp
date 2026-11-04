@@ -260,4 +260,48 @@ class InvitationDispatchTest extends TestCase
         $i->guest->delete();
         $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk()->assertSee(__('cheft-rsvp::ui.not_eligible'));
     }
+
+    public function test_manual_resend_after_delivery_correction_uses_current_revision(): void
+    {
+        [$event, $invitation, $shipment] = $this->printed();
+        $this->deliver($shipment);
+        $original = Message::firstOrFail();
+        $this->travelTo($original->available_at);
+        (new SendMessage($original->id))->handle(app(Sms::class));
+        $this->deliver($shipment, 'retry', 'Correct mistaken delivery');
+        $this->deliver($shipment);
+        $this->assertDatabaseCount('rsvp_messages', 1);
+        $resend = app(\Hafezalkotob\CheftRsvp\Services\Messages::class)->resend($original, (string) Str::uuid(), true);
+        $this->assertSame($shipment->fresh()->revision, $resend->shipment_revision);
+        (new SendMessage($resend->id))->handle(app(Sms::class));
+        $this->assertSame('sent', $resend->fresh()->status);
+        $this->assertCount(2, $this->sent);
+    }
+
+    public function test_queued_email_does_not_block_sms_resend_but_same_operation_still_does(): void
+    {
+        $invitation = $this->invitation($this->event());
+        $sms = $invitation->messages()->create(['kind' => 'digital_invitation', 'channel' => 'sms', 'status' => 'failed']);
+        $email = $invitation->messages()->create(['kind' => 'digital_invitation', 'channel' => 'email', 'status' => 'queued']);
+        $service = app(\Hafezalkotob\CheftRsvp\Services\Messages::class);
+        $key = (string) Str::uuid();
+        $resend = $service->resend($sms, $key, true);
+        $this->assertSame('queued', $resend->fresh()->status);
+        $this->assertSame('queued', $email->fresh()->status);
+        $this->assertSame($resend->id, $service->resend($sms, $key, true)->id);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->resend($sms, (string) Str::uuid(), true);
+    }
+
+    public function test_manual_delivery_resend_rejects_a_delivery_that_was_revoked(): void
+    {
+        [$event, $invitation, $shipment] = $this->printed();
+        $this->deliver($shipment);
+        $original = Message::firstOrFail();
+        $original->update(['status' => 'failed']);
+        $this->deliver($shipment, 'retry', 'Not actually delivered');
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(\Hafezalkotob\CheftRsvp\Services\Messages::class)->resend($original, (string) Str::uuid(), true);
+    }
+
 }
