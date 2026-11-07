@@ -26,11 +26,25 @@
             @endif
         <x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.filter') }}</x-ui.button>
     </form>
-    <form id="rsvp-bulk" method="POST" action="{{ route('rsvp.admin.event.guests.store', $event) }}" class="settings-form">
+    <form id="rsvp-bulk" method="POST" action="{{ route('rsvp.admin.event.guests.store', $event) }}" class="settings-form" data-rsvp-selection-limit="{{ $guestSelectionLimit }}">
         @csrf
         <input type="hidden" name="_guest_picker" value="1">
         <x-ui.edit-errors />
         <p class="field-hint" role="status">{{ __('cheft-rsvp::ui.matching_guests', ['count' => $candidates->total()]) }}</p>
+        @if($candidates->total() > 0 && $event->status !== 'closed' && ! $event->response_deadline?->isPast())
+            <div data-rsvp-match-all hidden
+                data-url="{{ route('rsvp.admin.event.guests.matching', $event) }}"
+                data-query="{{ request('q') }}" data-level="{{ request('club_level_id') }}"
+                data-running="{{ __('cheft-rsvp::ui.matching_guest_running') }}"
+                data-complete="{{ __('cheft-rsvp::ui.matching_guest_complete') }}"
+                data-failed="{{ __('cheft-rsvp::ui.matching_guest_failed') }}">
+                <label><input type="checkbox" data-rsvp-match-toggle> {{ __('cheft-rsvp::ui.select_all_matching_guests', ['count' => $candidates->total()]) }}</label>
+                <p class="field-hint" role="status" data-rsvp-match-status hidden></p>
+                <a href="{{ route('rsvp.admin.event.guests', ['event' => $event] + request()->only('q', 'club_level_id')) }}" data-rsvp-match-refresh hidden>{{ __('cheft-rsvp::ui.refresh_guest_list') }}</a>
+            </div>
+        @endif
+        <p class="field-hint" role="status" data-rsvp-selected-count data-label="{{ __('cheft-rsvp::ui.selected_guest_count', ['count' => ':count']) }}" hidden></p>
+        <p class="field-hint" role="alert" data-rsvp-selection-limit-message hidden>{{ __('cheft-rsvp::ui.guest_selection_limit', ['limit' => $guestSelectionLimit]) }}</p>
         <x-ui.table id="rsvp-guest-candidates" class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.select_guests')">
             <x-slot:head><tr>@include('cheft-rsvp::hooks.select-header')<th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th></tr></x-slot:head>
             @forelse($candidates as $guest)

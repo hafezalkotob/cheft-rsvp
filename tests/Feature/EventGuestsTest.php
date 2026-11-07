@@ -9,6 +9,7 @@ use App\Models\UserClubMembership;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Concerns\InteractsWithAccess;
 use Tests\TestCase;
@@ -51,5 +52,82 @@ class EventGuestsTest extends TestCase
             ->assertSee('data-rsvp-guest-reopen', false)
             ->assertViewHas('candidates', fn ($guests) => $guests->contains('id', $a->id) && ! $guests->contains('id', $b->id))
             ->assertViewHas('guests', fn ($guests) => $guests->isEmpty());
+    }
+
+    public function test_large_selection_adds_all_eligible_guests_and_never_sends_sms(): void
+    {
+        $this->setUpAccess();
+        Queue::fake();
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
+        $event = Event::create(['title' => 'Bulk event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
+        $url = route('rsvp.admin.event.guests.store', $event);
+        $ids = [];
+        for ($index = 0; $index < 205; $index++) {
+            $ids[] = $this->makeUser()->id;
+        }
+
+        $invalid = $this->makeUser(attributes: ['restricted_at' => now()]);
+        $this->post($url, ['guest_selection' => implode(',', [...$ids, $invalid->id])])->assertSessionHasErrors();
+        $this->assertSame(0, Invitation::where('event_id', $event->id)->count());
+
+        $this->post($url, ['guest_selection' => implode(',', $ids)])->assertSessionHasNoErrors();
+        $this->post($url, ['guest_selection' => implode(',', array_slice($ids, 0, 2))])->assertSessionHasNoErrors();
+        $this->assertSame($ids, Invitation::where('event_id', $event->id)->orderBy('guest_id')->pluck('guest_id')->all());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_large_selection_rejects_duplicates_and_more_than_the_limit(): void
+    {
+        $this->setUpAccess();
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
+        $event = Event::create(['title' => 'Bulk event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
+        $url = route('rsvp.admin.event.guests.store', $event);
+        $this->post($url, ['guest_selection' => '1,1'])->assertSessionHasErrors('guest_selection');
+        $this->post($url, ['guest_selection' => implode(',', range(1, 1001))])->assertSessionHasErrors('guest_selection');
+        $this->assertSame(0, Invitation::where('event_id', $event->id)->count());
+    }
+
+    public function test_all_matching_guests_are_added_in_batches_without_duplicates_or_sms(): void
+    {
+        $this->setUpAccess();
+        Queue::fake();
+        $admin = $this->makeUser(Role::SUPER_ADMIN);
+        $this->actingAs($admin);
+        $event = Event::create(['title' => 'Batch event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
+        $otherEvent = Event::create(['title' => 'Other event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
+        $level = ClubLevel::create(['slug' => 'batch-gold', 'title_translations' => ['fa_IR' => 'گلد'], 'is_active' => true]);
+        $excluded = $this->makeUser();
+        $last = null;
+        $memberships = [];
+        $now = now();
+        for ($index = 0; $index < 1001; $index++) {
+            $last = $this->makeUser();
+            $memberships[] = ['user_id' => $last->id, 'club_level_id' => $level->id, 'created_at' => $now, 'updated_at' => $now];
+        }
+        foreach (array_chunk($memberships, 200) as $chunk) {
+            DB::table('user_club_memberships')->insert($chunk);
+        }
+        $differentNumber = $this->makeUser(attributes: ['mobile' => '+989350000001']);
+        UserClubMembership::create(['user_id' => $differentNumber->id, 'club_level_id' => $level->id]);
+
+        $url = route('rsvp.admin.event.guests.matching', $event);
+        $first = $this->postJson($url, ['q' => '091210', 'club_level_id' => $level->id])
+            ->assertOk()->assertJsonPath('added', 1000)->assertJsonPath('more', true);
+        $run = $first->json('run');
+        $this->assertIsString($run);
+        $this->postJson(route('rsvp.admin.event.guests.matching', $otherEvent), ['run' => $run])->assertUnprocessable();
+        $this->actingAs($excluded)->postJson($url, ['run' => $run])->assertForbidden();
+        $this->actingAs($admin);
+        $new = $this->makeUser();
+        UserClubMembership::create(['user_id' => $new->id, 'club_level_id' => $level->id]);
+
+        $this->postJson($url, ['run' => $run])->assertOk()->assertJsonPath('added', 1)->assertJsonPath('more', false);
+        $this->postJson($url, ['run' => $run])->assertOk()->assertJsonPath('added', 0)->assertJsonPath('more', false);
+        $this->assertSame(1001, Invitation::where('event_id', $event->id)->count());
+        $this->assertDatabaseHas('rsvp_invitations', ['event_id' => $event->id, 'guest_id' => $last->id]);
+        foreach ([$excluded, $differentNumber, $new] as $guest) {
+            $this->assertDatabaseMissing('rsvp_invitations', ['event_id' => $event->id, 'guest_id' => $guest->id]);
+        }
+        Queue::assertNothingPushed();
     }
 }

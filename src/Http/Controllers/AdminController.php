@@ -6,21 +6,28 @@ use App\Models\ClubLevel;
 use App\Models\User as GuestAccount;
 use App\Services\Community\CommunityFeatures;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Slot;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class AdminController
 {
+    private const EVENT_GUEST_SELECTION_LIMIT = 1000;
+
     public function index(): View
     {
         return view('cheft-rsvp::admin.events', [
@@ -239,20 +246,86 @@ final class AdminController
 
     private function eventGuests(Request $request, Event $event): View
     {
-        $request->validate([
+        $filters = $request->validate([
             'q' => 'nullable|string|max:100',
             'club_level_id' => 'nullable|integer|exists:club_levels,id',
             'picker' => 'nullable|in:1',
         ]);
         $members = Invitation::where('event_id', $event->id)->select('guest_id');
         $guests = GuestAccount::whereIn('id', clone $members)->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(30, ['*'], 'members_page');
-        $candidates = GuestAccount::whereNotIn('id', clone $members)->whereNull('restricted_at')->whereNotNull('mobile')
-            ->search((string) $request->input('q', ''))
-            ->when($request->filled('club_level_id'), fn ($query) => $query->whereHas('clubMembership', fn ($membership) => $membership->where('club_level_id', $request->integer('club_level_id'))))
+        $candidates = $this->eligibleGuests($event, $filters)
             ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')->withQueryString()->appends(['picker' => 1]);
         $clubLevels = app(CommunityFeatures::class)->club() ? ClubLevel::orderBy('position')->orderBy('id')->get() : collect();
 
-        return view('cheft-rsvp::admin.event-guests', compact('event', 'guests', 'candidates', 'clubLevels'));
+        return view('cheft-rsvp::admin.event-guests', compact('event', 'guests', 'candidates', 'clubLevels') + [
+            'guestSelectionLimit' => self::EVENT_GUEST_SELECTION_LIMIT,
+        ]);
+    }
+
+    private function eligibleGuests(Event $event, array $filters): Builder
+    {
+        $level = $filters['club_level_id'] ?? null;
+
+        return GuestAccount::whereNotIn('id', Invitation::where('event_id', $event->id)->whereNotNull('guest_id')->select('guest_id'))
+            ->whereNull('restricted_at')->whereNotNull('mobile')->where('mobile', '<>', '')
+            ->search((string) ($filters['q'] ?? ''))
+            ->when($level !== null, fn ($query) => $query->whereHas('clubMembership', fn ($membership) => $membership->where('club_level_id', $level)));
+    }
+
+    public function inviteMatching(Request $request, Event $event): JsonResponse
+    {
+        $input = $request->validate([
+            'q' => 'nullable|string|max:100',
+            'club_level_id' => 'nullable|integer|exists:club_levels,id',
+            'run' => 'nullable|string|max:4096',
+        ]);
+        $token = $input['run'] ?? null;
+        $scope = null;
+        if ($token !== null) {
+            try {
+                $scope = json_decode(Crypt::decryptString($token), true);
+            } catch (DecryptException) {
+                Reservations::fail('matching_guest_run_invalid');
+            }
+            if (! is_array($scope) || ($scope['event'] ?? null) !== $event->getKey()
+                || ($scope['actor'] ?? null) !== $request->user()->getAuthIdentifier()
+                || ($scope['expires'] ?? 0) < now()->timestamp) {
+                Reservations::fail('matching_guest_run_invalid');
+            }
+        }
+
+        $result = DB::transaction(function () use ($request, $event, $input, $token, $scope) {
+            $locked = Event::query()->lockForUpdate()->findOrFail($event->id);
+            $this->ensureCanAddGuests($locked, true);
+
+            if ($scope === null) {
+                $scope = [
+                    'event' => $locked->getKey(),
+                    'actor' => $request->user()->getAuthIdentifier(),
+                    'expires' => now()->addMinutes(30)->timestamp,
+                    'filters' => ['q' => $input['q'] ?? null, 'club_level_id' => $input['club_level_id'] ?? null],
+                    'max_id' => (int) GuestAccount::max('id'),
+                ];
+            }
+
+            $limit = self::EVENT_GUEST_SELECTION_LIMIT;
+            $guests = $this->eligibleGuests($locked, $scope['filters'])->where('id', '<=', $scope['max_id'])
+                ->orderBy('id')->limit($limit + 1)->get();
+            $more = $guests->count() > $limit;
+            $added = 0;
+            foreach ($guests->take($limit)->chunk(200) as $chunk) {
+                $chunk->load('identityProfile');
+                $added += $this->addGuestInvitations($locked, $chunk);
+            }
+
+            return [
+                'added' => $added,
+                'more' => $more,
+                'run' => $more ? ($token ?? Crypt::encryptString(json_encode($scope, JSON_THROW_ON_ERROR))) : null,
+            ];
+        }, 3);
+
+        return response()->json($result);
     }
 
     public function invite(Request $r, ?Event $event = null): RedirectResponse
@@ -260,61 +333,28 @@ final class AdminController
         if ($event) {
             $r->merge(['event_id' => $event->id]);
         }
-        $d = $r->validate([
-            'event_id' => 'required|integer|exists:rsvp_events,id',
-            'guest_ids' => 'required|array|min:1|max:200',
-            'guest_ids.*' => 'required|integer|distinct|exists:users,id',
-        ]);
+        $eventId = $r->validate(['event_id' => 'required|integer|exists:rsvp_events,id'])['event_id'];
+        $guestIds = $this->selectedGuestIds($r, $event !== null);
 
-        DB::transaction(function () use ($d, $event) {
+        DB::transaction(function () use ($eventId, $guestIds, $event) {
             $e = Event::query()
                 ->lockForUpdate()
-                ->findOrFail($d['event_id']);
+                ->findOrFail($eventId);
 
-            if (
-                ($event ? $e->status === 'closed' : $e->status !== 'published')
-                || (
-                    $e->response_deadline
-                    && $e->response_deadline->isPast()
-                )
-            ) {
-                Reservations::fail('event_closed');
-            }
+            $this->ensureCanAddGuests($e, $event !== null);
 
-            $guests = GuestAccount::whereIn('id', $d['guest_ids'])
-                ->whereNull('restricted_at')
-                ->with('identityProfile')
-                ->get();
+            foreach (array_chunk($guestIds, 200) as $ids) {
+                $guests = GuestAccount::whereIn('id', $ids)
+                    ->whereNull('restricted_at')
+                    ->whereNotNull('mobile')
+                    ->with('identityProfile')
+                    ->get();
 
-            if ($guests->count() !== count($d['guest_ids'])) {
-                Reservations::fail('guest_unavailable');
-            }
-
-            foreach ($guests as $u) {
-                if (! $u->mobile) {
+                if ($guests->count() !== count($ids)) {
                     Reservations::fail('guest_unavailable');
                 }
 
-                $i = Invitation::firstOrCreate(
-                    [
-                        'event_id' => $e->id,
-                        'guest_id' => $u->id,
-                    ],
-                    [
-                        'mobile' => $u->mobile,
-                        'guest_name' => $u->displayName(),
-                        'token' => $this->newInvitationToken(),
-                        'card_token' => Str::random(64),
-                        'code' => 'R'.strtoupper(
-                            bin2hex(random_bytes(6))
-                        ),
-                    ]
-                );
-
-                if ($i->wasRecentlyCreated) {
-                    app(Reservations::class)->audit($i, 'invited');
-
-                }
+                $this->addGuestInvitations($e, $guests);
             }
         });
 
@@ -323,13 +363,83 @@ final class AdminController
         }
 
         $redirect = Gate::allows('rsvp.report')
-            ? redirect()->route('rsvp.admin.report', $d['event_id'])
-            : redirect()->route('rsvp.admin.event.guests', $d['event_id']);
+            ? redirect()->route('rsvp.admin.report', $eventId)
+            : redirect()->route('rsvp.admin.event.guests', $eventId);
 
         return $redirect->with(
             'status',
             __('cheft-rsvp::ui.guests_added')
         );
+    }
+
+    private function ensureCanAddGuests(Event $event, bool $fromEventPicker): void
+    {
+        if (($fromEventPicker ? $event->status === 'closed' : $event->status !== 'published')
+            || $event->response_deadline?->isPast()) {
+            Reservations::fail('event_closed');
+        }
+    }
+
+    private function addGuestInvitations(Event $event, iterable $guests): int
+    {
+        $added = 0;
+        $reservations = app(Reservations::class);
+        foreach ($guests as $guest) {
+            if (! $guest->mobile) {
+                Reservations::fail('guest_unavailable');
+            }
+
+            $invitation = Invitation::firstOrCreate(
+                ['event_id' => $event->id, 'guest_id' => $guest->id],
+                [
+                    'mobile' => $guest->mobile,
+                    'guest_name' => $guest->displayName(),
+                    'token' => $this->newInvitationToken(),
+                    'card_token' => Str::random(64),
+                    'code' => 'R'.strtoupper(bin2hex(random_bytes(6))),
+                ]
+            );
+
+            if ($invitation->wasRecentlyCreated) {
+                $reservations->audit($invitation, 'invited');
+                $added++;
+            }
+        }
+
+        return $added;
+    }
+
+    private function selectedGuestIds(Request $request, bool $fromEventPicker): array
+    {
+        if (! $fromEventPicker || ! $request->has('guest_selection')) {
+            return $request->validate([
+                'guest_ids' => 'required|array|min:1|max:200',
+                'guest_ids.*' => 'required|integer|distinct|exists:users,id',
+            ])['guest_ids'];
+        }
+
+        // Submit the selection in one field so PHP does not truncate a large set of checkboxes.
+        $limit = self::EVENT_GUEST_SELECTION_LIMIT;
+        $selection = $request->validate([
+            'guest_selection' => ['required', 'string', 'max:'.($limit * 20)],
+            'guest_ids' => 'prohibited',
+        ])['guest_selection'];
+        $ids = explode(',', $selection);
+        if (count($ids) > $limit) {
+            throw ValidationException::withMessages([
+                'guest_selection' => __('cheft-rsvp::ui.guest_selection_limit', ['limit' => $limit]),
+            ]);
+        }
+        foreach ($ids as $id) {
+            if (! ctype_digit($id) || (int) $id < 1 || (string) (int) $id !== $id) {
+                throw ValidationException::withMessages(['guest_selection' => __('cheft-rsvp::ui.guest_selection_invalid')]);
+            }
+        }
+        if (count(array_unique($ids)) !== count($ids)) {
+            throw ValidationException::withMessages(['guest_selection' => __('cheft-rsvp::ui.guest_selection_invalid')]);
+        }
+
+        return $ids;
     }
 
     public function resend(Invitation $invitation): RedirectResponse

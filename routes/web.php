@@ -58,6 +58,7 @@ Route::middleware(['web', PrivateResponse::class])->name('rsvp.')->group(functio
             });
             Route::get('/events/{event}/guests', [AdminController::class, 'guests'])->middleware(['can:rsvp.invite', 'can:users.view'])->name('event.guests');
             Route::post('/events/{event}/guests', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('event.guests.store');
+            Route::post('/events/{event}/guests/matching', [AdminController::class, 'inviteMatching'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:20,1,rsvp-matching-guests'])->name('event.guests.matching');
             Route::post('/invitations', [AdminController::class, 'invite'])->middleware(['can:rsvp.invite', 'can:users.view', 'throttle:10,1'])->name('invite');
             Route::post('/invitations/{invitation}/resend', [AdminController::class, 'resend'])->middleware(['can:rsvp.invite', 'throttle:20,1'])->name('resend');
             Route::get('/events/{event}/report', [AdminController::class, 'report'])->middleware('can:rsvp.report')->name('report');
