@@ -936,15 +936,15 @@ final class RsvpTest extends TestCase
         $this->get(route('panel.users.edit', ['user' => $owner->id, 'tab' => 'rsvp']))->assertNotFound();
     }
 
-    public function test_guest_account_links_use_the_current_profile_for_both_the_owner_and_a_different_account(): void
+    public function test_guest_header_links_to_invitations_for_both_the_owner_and_a_different_account(): void
     {
         $owner = $this->makeUser();
         $invitation = $this->inviteFixture($this->eventFixture(), $owner);
         $this->actingAs($owner)->get(route('rsvp.guest.show', $invitation->token))->assertOk()
-            ->assertSee('href="'.route('panel.profile').'"', false);
+            ->assertSee('href="'.route('rsvp.mine').'"', false);
         $this->actingAs($this->makeUser())->get(route('rsvp.guest.show', $invitation->token))->assertOk()
             ->assertSee(__('cheft-rsvp::ui.invitation_account_mismatch'))
-            ->assertSee('href="'.route('panel.profile').'"', false);
+            ->assertSee('href="'.route('rsvp.mine').'"', false);
     }
 
     public function test_invitation_names_and_displayed_mobiles_follow_the_core_account_presenters(): void
