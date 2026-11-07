@@ -19,7 +19,7 @@ class Slot extends Model
 
     protected function casts(): array
     {
-        return ['starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime', 'enabled' => 'boolean', 'capacity' => 'integer', 'reserved' => 'integer', 'has_booking_history' => 'boolean'];
+        return ['starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime', 'enabled' => 'boolean', 'is_vip' => 'boolean', 'capacity' => 'integer', 'reserved' => 'integer', 'has_booking_history' => 'boolean'];
     }
 
     public function event(): BelongsTo

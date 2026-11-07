@@ -9,6 +9,9 @@
     $enabled = $isOldSlotForm
         ? (string) old('enabled', '0') === '1'
         : ($slot?->enabled ?? true);
+    $isVip = $isOldSlotForm
+        ? in_array(old('is_vip'), ['1', 1, true], true)
+        : ($slot?->is_vip ?? false);
 @endphp
 
 <div class="ui-form-grid">
@@ -42,12 +45,21 @@
 </div>
 @if($lockedAudience)<p class="field-hint">{{ __('cheft-rsvp::ui.slot_history_hint') }}</p>@endif
 
-<input type="hidden" name="enabled" value="0">
-
-<x-ui.checkbox
-    :id="'enabled-'.$slotSuffix"
-    name="enabled"
-    :label="__('cheft-rsvp::ui.enabled')"
-    :checked="$enabled"
-    :show-error="$isOldSlotForm"
-/>
+<div class="rsvp-slot-flags">
+    <input type="hidden" name="enabled" value="0">
+    <x-ui.checkbox
+        :id="'enabled-'.$slotSuffix"
+        name="enabled"
+        :label="__('cheft-rsvp::ui.enabled')"
+        :checked="$enabled"
+        :show-error="$isOldSlotForm"
+    />
+    <input type="hidden" name="is_vip" value="0">
+    <x-ui.checkbox
+        :id="'vip-'.$slotSuffix"
+        name="is_vip"
+        label="VIP"
+        :checked="$isVip"
+        :show-error="$isOldSlotForm"
+    />
+</div>

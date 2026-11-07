@@ -257,7 +257,7 @@ return [
     'permission_settings_rsvp_view' => 'View RSVP settings',
     'permission_settings_rsvp_update' => 'Update RSVP settings',
     'event_title' => 'Event title',
-    'back_to_account' => 'Go to my account',
+    'back_to_invitations' => 'Back to my invitations',
     'login_to_respond' => 'Sign in to respond',
     'login_to_respond_hint' => 'To respond and receive your admission pass, sign in using the mobile number that received this invitation.',
     'invitation_account_mismatch' => 'This invitation is not available to the current account. Please sign in with the account that received it.',

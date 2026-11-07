@@ -257,7 +257,7 @@ return [
     'permission_settings_rsvp_view' => 'مشاهده تنظیمات RSVP',
     'permission_settings_rsvp_update' => 'ویرایش تنظیمات RSVP',
     'event_title' => 'نام رویداد',
-    'back_to_account' => 'رفتن به حساب کاربری',
+    'back_to_invitations' => 'بازگشت به دعوت‌ها',
     'login_to_respond' => 'ورود و پاسخ به دعوت',
     'login_to_respond_hint' => 'برای ثبت پاسخ و دریافت کارت حضور، با شماره موبایلی که دعوت برای آن ارسال شده وارد شوید.',
     'invitation_account_mismatch' => 'این دعوت برای حساب فعلی قابل استفاده نیست. لطفاً با حسابی که دعوت برای آن ارسال شده وارد شوید.',

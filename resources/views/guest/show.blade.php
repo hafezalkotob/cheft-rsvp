@@ -88,9 +88,12 @@
                             $full = $available < 1 + $companions;
                             $selectedSlot = old('slot_id', $invitation->slot_id);
                         @endphp
-                        <label class="rsvp-slot" data-rsvp-slot data-available="{{ $available }}">
+                        <label @class(['rsvp-slot', 'rsvp-slot--vip' => $slot->is_vip]) data-rsvp-slot data-available="{{ $available }}">
                             <input type="radio" name="slot_id" value="{{ $slot->id }}" @checked(is_scalar($selectedSlot) && (string)$selectedSlot === (string)$slot->id) @disabled($full) required>
                             <span><strong>{{ $slot->label() }}</strong><small>{{ __('cheft-rsvp::ui.remaining') }}: {{ $available }}</small><small data-full-label @if(!$full) hidden @endif>{{ __('cheft-rsvp::ui.capacity_full') }}</small></span>
+                            @if ($slot->is_vip)
+                                @include('cheft-rsvp::partials.vip-badge')
+                            @endif
                         </label>
                     @empty<p>{{ __('cheft-rsvp::ui.no_slots') }}</p>@endforelse
                 </div>

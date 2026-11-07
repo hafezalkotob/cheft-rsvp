@@ -133,6 +133,7 @@ final class AdminController
             'ends_at' => 'required|date_format:Y-m-d\TH:i|after:starts_at',
             'capacity' => 'required|integer|min:1|max:1000000',
             'enabled' => 'sometimes|boolean',
+            'is_vip' => 'sometimes|boolean',
             'club_level_id' => 'prohibited',
             'club_level_ids' => 'sometimes|array|max:200',
             'club_level_ids.*' => 'required|integer|distinct|exists:club_levels,id',

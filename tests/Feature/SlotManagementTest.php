@@ -72,6 +72,33 @@ class SlotManagementTest extends TestCase
         return ['starts_at' => $slot->starts_at->setTimezone(config('app.display_timezone'))->format('Y-m-d\TH:i'), 'ends_at' => $slot->ends_at->setTimezone(config('app.display_timezone'))->format('Y-m-d\TH:i'), 'capacity' => $slot->capacity, 'enabled' => 1, 'club_level_ids' => $slot->audienceIds()];
     }
 
+    public function test_vip_is_editable_and_only_marked_slots_show_the_guest_badge(): void
+    {
+        $event = $this->eventFixture();
+        $regular = $this->slotFixture($event);
+        $this->assertFalse($regular->fresh()->is_vip);
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
+        $data = array_replace($this->data($regular), [
+            'starts_at' => $regular->starts_at->addDay()->setTimezone(config('app.display_timezone'))->format('Y-m-d\TH:i'),
+            'ends_at' => $regular->ends_at->addDay()->setTimezone(config('app.display_timezone'))->format('Y-m-d\TH:i'),
+        ]);
+        $this->post(route('rsvp.admin.slots.store', $event), $data + ['is_vip' => 'invalid'])->assertSessionHasErrors('is_vip');
+        $this->post(route('rsvp.admin.slots.store', $event), $data + ['is_vip' => '1'])->assertSessionHasNoErrors();
+        $vip = $event->slots()->whereKeyNot($regular->id)->firstOrFail();
+        $this->assertTrue($vip->is_vip);
+        $this->put(route('rsvp.admin.slots.update', [$event, $regular]), $this->data($regular) + ['is_vip' => '1'])->assertSessionHasNoErrors();
+        $this->assertTrue($regular->fresh()->is_vip);
+        $this->put(route('rsvp.admin.slots.update', [$event, $regular]), $this->data($regular) + ['is_vip' => '0'])->assertSessionHasNoErrors();
+        $this->assertFalse($regular->fresh()->is_vip);
+
+        $guest = $this->makeUser();
+        $invitation = $this->invite($event, $guest);
+        $page = $this->actingAs($guest)
+            ->get(route('rsvp.guest.show', ['token' => $invitation->token, 'step' => 3]))
+            ->assertOk()->assertSee($regular->label())->assertSee($vip->label());
+        $this->assertSame(1, substr_count($page->getContent(), 'rsvp-vip-badge'));
+    }
+
     public function test_guest_sees_all_and_own_level_and_forged_booking_preserves_capacity(): void
     {
         $event = $this->eventFixture();

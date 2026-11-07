@@ -23,7 +23,12 @@
                 <td><bdi dir="ltr">{{ app(\App\Support\DatePresenter::class)->dateTime($slot->ends_at) }}</bdi></td>
                 <td>{{ $slot->capacity }}</td><td>{{ $slot->reserved }}</td>
                 <td>@if($slot->clubLevels->isNotEmpty())@foreach($slot->clubLevels as $level)<x-ui.club-level :level="$level" /> @endforeach @else{{ __('cheft-rsvp::ui.all_levels') }}@endif</td>
-                <td><x-ui.badge :variant="$slot->enabled ? 'success' : 'secondary'">{{ __('cheft-rsvp::ui.'.($slot->enabled ? 'enabled' : 'disabled')) }}</x-ui.badge></td>
+                <td>
+                    <x-ui.badge :variant="$slot->enabled ? 'success' : 'secondary'">{{ __('cheft-rsvp::ui.'.($slot->enabled ? 'enabled' : 'disabled')) }}</x-ui.badge>
+                    @if ($slot->is_vip)
+                        @include('cheft-rsvp::partials.vip-badge')
+                    @endif
+                </td>
                 <td><x-ui.row-actions>
                     <x-ui.row-action icon="edit" data-ui-dialog-open="rsvp-slot-edit-{{ $slot->id }}">{{ __('cheft-rsvp::ui.edit') }}</x-ui.row-action>
                     @unless($protected)<x-ui.delete-action :action="route('rsvp.admin.slots.destroy', [$event, $slot])" :label="__('cheft-rsvp::ui.delete_slot')" />@else<span class="field-hint">{{ __('cheft-rsvp::ui.slot_protected') }}</span>@endunless

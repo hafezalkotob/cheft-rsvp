@@ -988,26 +988,33 @@ final class RsvpTest extends TestCase
             ->assertViewHas('sectionData', fn ($data) => $data['invitations']->count() === 1)->assertDontSee('Unrelated event');
     }
 
-    public function test_rsvp_entry_requires_login_then_returns_to_own_invitation_table(): void
+    public function test_rsvp_entry_requires_login_then_returns_to_own_invitation_cards(): void
     {
         $owner = $this->makeUser(attributes: ['password_login_enabled' => true, 'mobile_verified_at' => now()]);
-        $this->inviteFixture($this->eventFixture(['title' => 'My private event', 'venue' => 'My venue']), $owner);
+        $own = $this->inviteFixture($this->eventFixture(['title' => 'My private event', 'venue' => 'My venue']), $owner);
         $this->inviteFixture($this->eventFixture(['title' => 'Someone elses event']));
         $this->get(route('rsvp.mine'))->assertRedirect(route('login'))->assertSessionHas('url.intended', route('rsvp.mine'));
         $this->post(route('login.password.attempt'), ['identifier' => $owner->mobile, 'password' => 'password'])->assertSessionHasNoErrors()->assertRedirect(route('rsvp.mine'));
         $this->assertAuthenticatedAs($owner);
-        $this->get(route('rsvp.mine'))->assertOk()->assertSee('My private event')->assertSee('My venue')->assertDontSee('Someone elses event')->assertSee('class="ui-table"', false);
+        $this->get(route('rsvp.mine'))->assertOk()
+            ->assertSee('My private event')->assertSee('My venue')->assertDontSee('Someone elses event')
+            ->assertSee('<article class="ui-record-card rsvp-invitation-card"', false)
+            ->assertSee('method="POST" action="'.route('rsvp.mine.open', $own).'"', false)
+            ->assertSee(__('cheft-rsvp::ui.respond_invitation'))
+            ->assertDontSee('class="ui-table"', false);
         $this->get('/rsvp/')->assertOk();
     }
 
-    public function test_rsvp_portal_pagination_stays_in_portal_and_profile_uses_the_same_table(): void
+    public function test_rsvp_portal_cards_keep_pagination_and_the_profile_keeps_its_table(): void
     {
         $owner = $this->makeUser();
         for ($i = 0; $i < 21; $i++) {
             $this->inviteFixture($this->eventFixture(), $owner);
         }
         $this->actingAs($owner)->get(route('rsvp.mine'))->assertOk()->assertViewHas('sectionData', fn ($data) => $data['invitations']->total() === 21)->assertSee('/rsvp?page=2', false);
-        $this->get(route('panel.profile', ['tab' => 'rsvp']))->assertOk()->assertSee('class="ui-table"', false)->assertSee(__('cheft-rsvp::ui.response_status'));
+        $this->get(route('panel.profile', ['tab' => 'rsvp']))->assertOk()
+            ->assertSee('class="ui-table"', false)->assertSee(__('cheft-rsvp::ui.response_status'))
+            ->assertDontSee('rsvp-invitation-card', false);
     }
 
     public function test_response_wizard_keeps_draft_steps_read_only_and_then_shows_summary(): void
@@ -1138,7 +1145,11 @@ final class RsvpTest extends TestCase
         $url = route('rsvp.guest.show', $invitation->token);
         $this->get($url)->assertOk()->assertDontSee($text);
         $this->assertSame($text, $owner->fresh()->salutationName());
-        $this->actingAs($owner)->get($url)->assertOk()->assertSee('<p><strong>'.$text.'</strong></p>', false)->assertSee('rsvp-account-label', false);
+        $this->actingAs($owner)->get($url)->assertOk()
+            ->assertSee('<p><strong>'.$text.'</strong></p>', false)
+            ->assertSee('href="'.route('rsvp.mine').'"', false)
+            ->assertSee('rsvp-invitations-back-label', false)
+            ->assertSee(__('cheft-rsvp::ui.back_to_invitations'));
     }
 
     public function test_attendance_card_uses_salutation_and_has_ordered_primary_print_actions(): void
