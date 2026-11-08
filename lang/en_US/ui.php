@@ -50,6 +50,7 @@ return [
     'companion_list' => 'Companions',
     'attendance_card_title' => 'Attendance card for :event',
     'ticket_holder_with_companions' => ':name and companions',
+    'ticket_print_companions' => '{1} :count companion|[2,*] :count companions',
     'reception_phone_before' => 'On the event day, a text message will be sent during check-in to',
     'reception_phone_after' => 'Please bring the phone that receives this message.',
 
@@ -126,6 +127,7 @@ return [
     'invite' => 'Invite guests',
     'reception' => 'Guest reception',
     'my_invitations' => 'My invitations',
+    'all_my_invitations' => 'View all invitations',
     'create_event' => 'Create event',
     'manage' => 'Manage',
     'report' => 'Attendance report',

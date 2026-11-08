@@ -5,11 +5,13 @@ namespace Hafezalkotob\CheftRsvp;
 use App\Models\ClubLevel;
 use App\Models\User;
 use App\Sms\SmsRegistry;
+use App\Support\DashboardWidgetRegistry;
 use App\Support\ModuleRegistry;
 use App\Support\SettingsTabRegistry;
 use App\Support\UserProfileTabRegistry;
 use Hafezalkotob\CheftDispatch\Events\ShipmentChanged;
 use Hafezalkotob\CheftRsvp\Cheft\CheftSms;
+use Hafezalkotob\CheftRsvp\Cheft\DashboardInvitations;
 use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
 use Hafezalkotob\CheftRsvp\Cheft\SettingsData;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
@@ -60,6 +62,9 @@ final class RsvpServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        if (class_exists(DashboardWidgetRegistry::class)) {
+            app(DashboardWidgetRegistry::class)->register('primary', 'rsvp-invitations', DashboardInvitations::class);
+        }
         $this->app->booted(function (): void {
             if (class_exists(ShipmentChanged::class)) {
                 Event::listen(ShipmentChanged::class, [InvitationDispatch::class, 'shipmentChanged']);

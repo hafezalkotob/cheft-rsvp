@@ -5,6 +5,7 @@ namespace Hafezalkotob\CheftRsvp\Cheft;
 use App\Contracts\UserProfileTab;
 use App\Models\User;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
+use Illuminate\Database\Eloquent\Builder;
 
 final class InvitationsTab implements UserProfileTab
 {
@@ -31,9 +32,14 @@ final class InvitationsTab implements UserProfileTab
 
     public function data(User $actor, User $subject): array
     {
+        return ['invitations' => $this->query($actor, $subject)
+            ->with(['event', 'slot', 'checkin'])->latest()->paginate(20)->withQueryString()];
+    }
+
+    public function query(User $actor, User $subject): Builder
+    {
         abort_unless($this->canView($actor, $subject), 403);
 
-        return ['invitations' => Invitation::with(['event', 'slot', 'checkin'])
-            ->where('guest_id', $subject->id)->latest()->paginate(20)->withQueryString()];
+        return Invitation::query()->where('guest_id', $subject->id);
     }
 }

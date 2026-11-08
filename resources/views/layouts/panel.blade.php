@@ -2,14 +2,7 @@
 
 @section('title', __('cheft-rsvp::ui.title'))
 
-@once('cheft-rsvp-styles')
-@push('styles')
-    <link
-        rel="stylesheet"
-        href="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/rsvp.css') }}"
-    >
-@endpush
-@endonce
+@include('cheft-rsvp::partials.styles')
 
 @section('content')
     <div class="rsvp">

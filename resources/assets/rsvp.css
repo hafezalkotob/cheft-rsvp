@@ -344,32 +344,6 @@
     }
 }
 
-/* A named print page keeps card margins independent of other module pages. */
-@media print {
-    @page rsvp-card { margin: 12mm; }
-    html:has(body.rsvp-guest-page #rsvp-ticket) { background: #fff !important; }
-    body.rsvp-guest-page:has(#rsvp-ticket) { page: rsvp-card; margin: 0; background: #fff !important; }
-    body.rsvp-guest-page:has(#rsvp-ticket) :not(#rsvp-ticket):not(#rsvp-ticket *):not(:has(#rsvp-ticket)) { display: none !important; }
-    body.rsvp-guest-page :has(#rsvp-ticket) { display: block !important; position: static !important; margin: 0 !important; padding: 0 !important; border: 0 !important; max-width: none !important; min-height: 0 !important; background: transparent !important; }
-    body.rsvp-guest-page #rsvp-ticket {
-        page: rsvp-card;
-        position: static;
-        display: grid;
-        grid-template-columns: minmax(0,1fr) 60mm;
-        box-sizing: border-box;
-        inline-size: 100%;
-        max-inline-size: 100%;
-        margin: 6mm auto 0;
-        padding: 8mm;
-        gap: 6mm;
-        text-align: start;
-        break-inside: avoid;
-        print-color-adjust: exact;
-        -webkit-print-color-adjust: exact;
-    }
-    body.rsvp-guest-page #rsvp-ticket>div, body.rsvp-guest-page #rsvp-ticket>img { grid-row: auto; grid-column: auto; }
-}
-
 .rsvp-grid {
     align-items: start;
 }
@@ -463,6 +437,10 @@
 
 .rsvp-code { text-align: left; }
 [dir="rtl"] .rsvp-code { text-align: right; }
+
+@media screen and (max-width: 640px) {
+    #rsvp-ticket .rsvp-code { text-align: center; }
+}
 .rsvp-companion-summary { border: 1px solid var(--color-border-soft); border-radius: 1rem; padding: 1rem; margin-block: 1rem; min-inline-size: 0; }
 .rsvp-companion-summary h3 { margin: 0 0 .75rem; font-size: 1rem; }
 .rsvp-companion-summary ol { margin: 0; padding-inline-start: 1.5rem; }

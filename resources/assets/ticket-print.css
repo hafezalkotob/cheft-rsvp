@@ -1,0 +1,107 @@
+@page {
+    size: auto;
+    margin: 0;
+}
+
+html:has(body.rsvp-guest-page #rsvp-print-sheet),
+body.rsvp-guest-page:has(#rsvp-print-sheet) {
+    min-height: 0;
+    margin: 0;
+    background: #fff !important;
+}
+
+/* Preserve the card's inset even when the print dialog uses minimum margins. */
+body.rsvp-guest-page:has(#rsvp-print-sheet) {
+    box-sizing: border-box;
+    padding: 12mm !important;
+}
+
+body.rsvp-guest-page:has(#rsvp-print-sheet)
+    :not(#rsvp-print-sheet):not(#rsvp-print-sheet *):not(:has(#rsvp-print-sheet)) {
+    display: none !important;
+}
+
+body.rsvp-guest-page :has(#rsvp-print-sheet) {
+    display: block !important;
+    position: static !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+}
+
+#rsvp-print-sheet {
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: 124mm;
+    margin-inline: auto;
+    padding: 6mm;
+    color: #1c1919;
+    background: #fff;
+    border: .35mm solid #322a2c;
+    border-radius: 3mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    font-size: 10pt;
+    line-height: 1.65;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+#rsvp-print-sheet .rsvp-ticket-print-brand {
+    display: flex !important;
+    align-items: center;
+    gap: 4mm;
+    margin-block-end: 5mm;
+    padding-block-end: 4mm;
+    border-block-end: .25mm solid #a9a0a2;
+}
+
+.rsvp-ticket-print-brand img {
+    flex: none;
+    inline-size: 13mm;
+    block-size: 13mm;
+    object-fit: contain;
+}
+
+.rsvp-ticket-print-brand h2 {
+    margin: 0;
+    min-inline-size: 0;
+    font-size: 13pt;
+    line-height: 1.45;
+}
+
+#rsvp-print-sheet #rsvp-ticket {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 38mm;
+    gap: 5mm;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    text-align: start;
+}
+
+#rsvp-print-sheet #rsvp-ticket > * { grid-row: auto; grid-column: auto; }
+#rsvp-print-sheet #rsvp-ticket > img { inline-size: 38mm; block-size: auto; margin: 0; }
+#rsvp-print-sheet .rsvp-ticket-slot { margin-block: 2mm 0; }
+#rsvp-print-sheet .rsvp-ticket-venue { margin-block: 0 2mm; }
+#rsvp-print-sheet .rsvp-ticket-venue:has(+ .rsvp-ticket-print-companions) { margin-block-end: 0; }
+#rsvp-print-sheet .rsvp-ticket-print-companions {
+    display: block !important;
+    margin: 4mm 0;
+}
+#rsvp-print-sheet .rsvp-code { font-size: 11pt; letter-spacing: .25mm; }
+
+#rsvp-print-sheet .rsvp-reception-hint {
+    margin: 5mm 0 0;
+    padding-block-start: 3mm;
+    border-block-start: .25mm solid #a9a0a2;
+    color: #322a2c;
+    font-size: 9pt;
+    text-align: start;
+}

@@ -1017,6 +1017,32 @@ final class RsvpTest extends TestCase
             ->assertDontSee('rsvp-invitation-card', false);
     }
 
+    public function test_dashboard_shows_the_same_cards_for_only_the_signed_in_guest(): void
+    {
+        $owner = $this->makeUser();
+        $other = $this->makeUser();
+        $invitation = $this->inviteFixture($this->eventFixture(['title' => 'My dashboard invitation']), $owner);
+        $this->inviteFixture($this->eventFixture(['title' => 'Another dashboard invitation']), $other);
+
+        $this->actingAs($owner)->get(route('panel.dashboard'))->assertOk()
+            ->assertSee('data-dashboard-slot="primary"', false)
+            ->assertSee('ui-record-card rsvp-invitation-card', false)
+            ->assertSee('vendor/cheft-rsvp/rsvp.css', false)
+            ->assertSee('My dashboard invitation')
+            ->assertSee('method="POST" action="'.route('rsvp.mine.open', $invitation).'"', false)
+            ->assertSee('href="'.route('rsvp.mine').'"', false)
+            ->assertDontSee('Another dashboard invitation')
+            ->assertDontSee('data-dashboard-slot="secondary"', false);
+        $this->actingAs($this->makeUser())->get(route('panel.dashboard'))->assertOk()
+            ->assertDontSee('data-dashboard-slot="primary"', false);
+
+        $denied = $this->staff('dashboard.view');
+        $this->inviteFixture($this->eventFixture(['title' => 'Invitation without profile permission']), $denied);
+        $this->actingAs($denied)->get(route('panel.dashboard'))->assertOk()
+            ->assertDontSee('Invitation without profile permission')
+            ->assertDontSee('data-dashboard-slot="primary"', false);
+    }
+
     public function test_response_wizard_keeps_draft_steps_read_only_and_then_shows_summary(): void
     {
         $event = $this->eventFixture(['description' => 'A personal event invitation']);
