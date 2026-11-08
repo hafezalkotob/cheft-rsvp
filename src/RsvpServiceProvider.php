@@ -39,13 +39,26 @@ final class RsvpServiceProvider extends ServiceProvider
         $this->callAfterResolving(SmsRegistry::class, function ($registry): void {
             foreach (['invitation', 'confirmation', 'notice_invitation', 'digital_invitation', 'printed_delivery'] as $kind) {
                 $variables = ['event', 'link'];
+                $hidden = ['link'];
                 if ($kind === 'confirmation') {
                     $variables[] = 'code';
+                    $hidden[] = 'code';
                 }
                 if ($kind === 'digital_invitation') {
                     $variables[] = 'catalog';
+                    $hidden[] = 'catalog';
                 }
-                $registry->channel('rsvp_'.$kind, 'rsvp', 'cheft-rsvp::ui.sms_'.$kind, $variables);
+                $optional = ['guest_name', 'site_name', 'venue', 'response_deadline', 'max_companions', 'full_link', 'slug_link'];
+                if ($kind === 'confirmation') {
+                    array_push($optional, 'acceptance_code', 'slot_start', 'slot_end', 'companions', 'change_deadline');
+                }
+                if ($kind === 'digital_invitation') {
+                    array_push($optional, 'full_catalog_link', 'slug_catalog_link');
+                }
+                if ($kind === 'printed_delivery') {
+                    $optional[] = 'delivered_at';
+                }
+                $registry->channel('rsvp_'.$kind, 'rsvp', 'cheft-rsvp::ui.sms_'.$kind, $variables, false, null, $optional, $hidden);
             }
         });
         $this->app->singletonIf(SettingsTabRegistry::class);

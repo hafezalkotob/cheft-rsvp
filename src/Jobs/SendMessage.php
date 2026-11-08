@@ -2,10 +2,14 @@
 
 namespace Hafezalkotob\CheftRsvp\Jobs;
 
+use App\Models\Setting;
+use App\Sms\SmsTemplate;
+use App\Support\DatePresenter;
 use Hafezalkotob\CheftDispatch\Models\Shipment;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
 use Hafezalkotob\CheftRsvp\Contracts\TrackedSms;
 use Hafezalkotob\CheftRsvp\Mail\CatalogInvitation;
+use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Message;
 use Hafezalkotob\CheftRsvp\Services\EventAudience;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,6 +43,7 @@ final class SendMessage implements ShouldQueue
 
             return;
         }
+        $shipment = null;
         if (in_array($m->kind, ['printed_delivery', 'digital_invitation', 'notice_invitation'], true)) {
             if ($i->response !== 'pending' || ($i->event->response_deadline && $i->event->response_deadline->lte(now())) || ! app(EventAudience::class)->allows($i->event, (int) $i->guest_id)) {
                 $m->update(['status' => 'skipped']);
@@ -63,12 +68,24 @@ final class SendMessage implements ShouldQueue
             $values = ['event' => $i->event->title, 'link' => route('rsvp.mine')];
             if ($m->kind === 'confirmation') {
                 $values['link'] = route('rsvp.guest.show', $i->token);
+                $values['code'] = $i->code;
             }
             if ($m->kind === 'digital_invitation') {
                 $values['catalog'] = route('rsvp.guest.catalog', $i->event_id);
             }
-            if ($m->kind === 'confirmation') {
-                $values['code'] = $i->code;
+            if ($m->channel !== 'email' && class_exists(SmsTemplate::class)) {
+                $values += $this->templateValues($i, $m->kind, $shipment);
+                if (method_exists(SmsTemplate::class, 'linkSlug')) {
+                    $values['full_link'] = $values['link'];
+                    $values['slug_link'] = SmsTemplate::linkSlug($values['link']);
+                    if ($m->kind === 'confirmation') {
+                        $values['acceptance_code'] = $values['code'];
+                    }
+                    if ($m->kind === 'digital_invitation') {
+                        $values['full_catalog_link'] = $values['catalog'];
+                        $values['slug_catalog_link'] = SmsTemplate::linkSlug($values['catalog']);
+                    }
+                }
             }
             if ($m->channel === 'email') {
                 if (! $i->guest->email_verified_at || ! $m->destination || $m->destination !== $i->guest->email) {
@@ -92,6 +109,33 @@ final class SendMessage implements ShouldQueue
             // Do not automatically retry an ambiguous provider timeout (could have sent).
             $m->update(['status' => 'failed', 'error' => class_basename($e)]);
         }
+    }
+
+    private function templateValues(Invitation $invitation, string $kind, ?Shipment $shipment): array
+    {
+        $event = $invitation->event;
+        $dates = app(DatePresenter::class);
+        $values = [
+            'guest_name' => $invitation->guest_name,
+            'site_name' => Setting::translatedValueFor('general', 'site_name', config('app.name')),
+            'venue' => $event->venue,
+            'response_deadline' => $dates->dateTime($event->response_deadline),
+            'max_companions' => $event->max_companions,
+        ];
+        if ($kind === 'confirmation') {
+            $slot = $invitation->slot;
+            $values += [
+                'slot_start' => $dates->dateTime($slot?->starts_at),
+                'slot_end' => $dates->dateTime($slot?->ends_at),
+                'companions' => $invitation->companions,
+                'change_deadline' => $dates->dateTime($event->change_deadline ?? $event->response_deadline),
+            ];
+        }
+        if ($kind === 'printed_delivery') {
+            $values['delivered_at'] = $dates->dateTime($shipment?->delivered_at);
+        }
+
+        return $values;
     }
 
     public function failed(?Throwable $e): void
