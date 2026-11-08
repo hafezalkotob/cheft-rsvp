@@ -1191,7 +1191,10 @@ final class RsvpTest extends TestCase
         $document = new \DOMDocument;
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
         $xpath = new \DOMXPath($document);
-        $this->assertSame(0, $xpath->query('//*[@id="rsvp-ticket"]//p[contains(text(),"تعداد همراهان")]')->length);
+        $companionCount = $xpath->query('//*[@id="rsvp-ticket"]//p[contains(text(),"تعداد همراهان")]');
+        $this->assertSame(1, $companionCount->length);
+        $this->assertTrue($companionCount->item(0)->hasAttribute('hidden'));
+        $this->assertSame(trans_choice('cheft-rsvp::ui.ticket_print_companions', 1), trim($companionCount->item(0)->textContent));
         $actions = $xpath->query('//div[contains(@class,"rsvp-card-actions")]/*');
         $this->assertSame(2, $actions->length);
         $this->assertTrue($actions->item(0)->hasAttribute('data-rsvp-print'));
