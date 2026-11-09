@@ -65,6 +65,7 @@ final class GuestController
             );
 
         $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->guest_id));
+        $cardOnly = $user === null && $invitation->response === 'confirmed';
         $answered = $invitation->response !== 'pending';
         $step = 1;
         $editing = false;
@@ -103,6 +104,7 @@ final class GuestController
 
         return view('cheft-rsvp::guest.show', [
             'invitation' => $invitation,
+            'cardOnly' => $cardOnly,
             'verified' => $verified, 'levelAllowed' => $levelAllowed,
             'answered' => $answered, 'editing' => $editing, 'step' => $step, 'companions' => $companions, 'editable' => $editable, 'canCancel' => $canCancel, 'cancelUntil' => $cancelUntil,
             'guestRows' => $guestRows ?? [], 'hasCompanions' => $hasCompanions ?? false,
@@ -197,7 +199,11 @@ final class GuestController
     ): Response {
         $invitation = $this->invitation($token);
 
-        $this->authorizeOwner($request, $invitation);
+        if ($request->user() === null) {
+            abort_unless($invitation->eligible(), 403);
+        } else {
+            $this->authorizeOwner($request, $invitation);
+        }
 
         abort_unless($invitation->response === 'confirmed', 403);
 

@@ -8,9 +8,11 @@ use App\Services\Community\CommunityFeatures;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
+use Hafezalkotob\CheftDispatch\Models\Shipment;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Slot;
+use Hafezalkotob\CheftRsvp\Services\InvitationMethods;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -241,24 +244,63 @@ final class AdminController
 
     public function guests(Request $request, Event $event): View
     {
-        return $this->eventGuests($request, $event);
-    }
-
-    private function eventGuests(Request $request, Event $event): View
-    {
-        $filters = $request->validate([
+        $data = $request->validate([
             'q' => 'nullable|string|max:100',
+            'state' => ['nullable', Rule::in(['pending', 'launched', 'answered', 'missing_address', 'attention'])],
             'club_level_id' => 'nullable|integer|exists:club_levels,id',
             'picker' => 'nullable|in:1',
+            'guest_q' => 'nullable|string|max:100',
+            'guest_club_level_id' => 'nullable|integer|exists:club_levels,id',
         ]);
-        $members = Invitation::where('event_id', $event->id)->select('guest_id');
-        $guests = GuestAccount::whereIn('id', clone $members)->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(30, ['*'], 'members_page');
-        $candidates = $this->eligibleGuests($event, $filters)
-            ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')->withQueryString()->appends(['picker' => 1]);
+        $filters = array_intersect_key($data, array_flip(['q', 'state', 'club_level_id']));
+        $pickerFilters = ['q' => $data['guest_q'] ?? null, 'club_level_id' => $data['guest_club_level_id'] ?? null];
+        if (isset($data['picker']) && ! array_key_exists('guest_q', $data) && ! array_key_exists('guest_club_level_id', $data)) {
+            // Older picker URLs used the main filter names.
+            $pickerFilters = array_intersect_key($filters, array_flip(['q', 'club_level_id']));
+            unset($filters['q'], $filters['club_level_id']);
+        }
+
+        $query = $event->invitations()->with('guest.identityProfile', 'guest.postalAddresses', 'guest.clubMembership.level', 'messages.smsLog');
+        if (filled($filters['q'] ?? null)) {
+            $query->where(fn ($q) => $q->where('guest_name', 'like', '%'.$filters['q'].'%')->orWhere('mobile', 'like', '%'.$filters['q'].'%')->orWhereHas('guest', fn ($g) => $g->search($filters['q'])));
+        }
+        if (($filters['state'] ?? null) === 'pending') {
+            $query->whereNull('launched_at')->where('response', 'pending');
+        }
+        if (($filters['state'] ?? null) === 'launched') {
+            $query->whereNotNull('launched_at');
+        }
+        if (($filters['state'] ?? null) === 'answered') {
+            $query->where('response', '!=', 'pending');
+        }
+        if (($filters['state'] ?? null) === 'missing_address') {
+            $query->whereDoesntHave('guest.postalAddresses');
+        }
+        if (($filters['state'] ?? null) === 'attention') {
+            $query->whereHas('messages', fn ($q) => $q->whereIn('status', ['failed', 'uncertain'])->orWhereHas('smsLog', fn ($q) => $q->whereIn('status', ['failed', 'uncertain', 'unknown', 'undelivered'])));
+        }
+        if (! empty($filters['club_level_id'])) {
+            $query->whereHas('guest.clubMembership', fn ($q) => $q->where('club_level_id', $filters['club_level_id']));
+        }
+        $invitations = $query->orderBy('id')->paginate(50)->appends($filters);
+        $shipments = class_exists(Shipment::class) && Schema::hasTable('dispatch_shipments') ? Shipment::where('source_type', 'rsvp_invitation')->whereIn('source_id', $invitations->pluck('id'))->get()->keyBy('source_id') : collect();
+        $counts = ['total' => $event->invitations()->count(), 'pending' => $event->invitations()->whereNull('launched_at')->where('response', 'pending')->count(), 'launched' => $event->invitations()->whereNotNull('launched_at')->count(), 'answered' => $event->invitations()->where('response', '!=', 'pending')->count()];
+
+
+        $candidates = $this->eligibleGuests($event, $pickerFilters)
+            ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')
+            ->appends($filters + [
+                'page' => $invitations->currentPage(),
+                'picker' => 1,
+                'guest_q' => $pickerFilters['q'] ?? '',
+                'guest_club_level_id' => $pickerFilters['club_level_id'] ?? null,
+            ]);
         $clubLevels = app(CommunityFeatures::class)->club() ? ClubLevel::orderBy('position')->orderBy('id')->get() : collect();
 
-        return view('cheft-rsvp::admin.event-guests', compact('event', 'guests', 'candidates', 'clubLevels') + [
+        return view('cheft-rsvp::admin.event-guests', compact('event', 'invitations', 'shipments', 'counts', 'candidates', 'clubLevels', 'filters', 'pickerFilters') + [
             'guestSelectionLimit' => self::EVENT_GUEST_SELECTION_LIMIT,
+            'methodDefinitions' => app(InvitationMethods::class)->all(),
+            'levels' => ClubLevel::where('is_active', true)->orderBy('position')->get(),
         ]);
     }
 

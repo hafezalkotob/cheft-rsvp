@@ -274,6 +274,7 @@ return [
     'invitation_account_mismatch' => 'This invitation is not available to the current account. Please sign in with the account that received it.',
 
     'invitation_plan' => 'Invitation methods',
+    'invitation_settings' => 'Invitation settings',
     'dispatch_preview' => 'Send and track invitations',
     'default_invitation_method' => 'Default invitation methods',
     'invitation_methods' => 'Invitation methods',
@@ -309,6 +310,8 @@ return [
     'delivery_refreshed' => 'Delivery status checked.',
     'resend_channel' => 'Resend this channel',
     'resend_warning' => 'I confirm resending; the previous message may already have reached the guest.',
+    'resend_confirmation' => 'Resend attendance confirmation SMS',
+    'confirmation_resend_unavailable' => 'Only the latest failed attendance confirmation SMS for an active reservation can be resent.',
     'resend_confirm_required' => 'Explicit confirmation is required to resend.',
     'verified_email_required' => 'The guest has no verified email.',
     'email_delivery_hint' => 'Sent means accepted by the mail transport, not confirmed inbox delivery or a read receipt.',

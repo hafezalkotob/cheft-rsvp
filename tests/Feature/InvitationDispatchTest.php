@@ -101,7 +101,7 @@ class InvitationDispatchTest extends TestCase
         $this->assertDatabaseCount('rsvp_messages', 3);
         $this->assertSame(2, Message::where('channel', 'sms')->count());
         $this->assertSame('printed', $a->fresh()->invitation_method);
-        $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk();
+        $this->get(route('rsvp.admin.event.guests', $e))->assertOk();
         $this->get(route('rsvp.admin.invitation.history', [$e, $a]))->assertOk()->assertSee('Private street');
     }
 
@@ -258,7 +258,7 @@ class InvitationDispatchTest extends TestCase
         $e = $this->event();
         $i = $this->invitation($e);
         $i->guest->delete();
-        $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk()->assertSee(__('cheft-rsvp::ui.not_eligible'));
+        $this->get(route('rsvp.admin.event.guests', $e))->assertOk()->assertSee(__('cheft-rsvp::ui.not_eligible'));
     }
 
     public function test_manual_resend_after_delivery_correction_uses_current_revision(): void

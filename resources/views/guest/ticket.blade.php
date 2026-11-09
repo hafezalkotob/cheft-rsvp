@@ -38,5 +38,7 @@
         >
     </article>
 
-    <p class="rsvp-reception-hint field-hint">{{ __('cheft-rsvp::ui.reception_phone_before') }} <bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($invitation->mobile) }}</bdi> {{ __('cheft-rsvp::ui.reception_phone_after') }}</p>
+    @if($verified)
+        <p class="rsvp-reception-hint field-hint">{{ __('cheft-rsvp::ui.reception_phone_before') }} <bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($invitation->mobile) }}</bdi> {{ __('cheft-rsvp::ui.reception_phone_after') }}</p>
+    @endif
 </div>

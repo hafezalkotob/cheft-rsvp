@@ -300,7 +300,47 @@ final class RsvpTest extends TestCase
         $this->assertDatabaseCount('rsvp_challenges', 0);
     }
 
-    public function test_only_authenticated_owner_can_reserve_cancel_and_view_qr(): void
+    public function test_guest_can_open_and_print_a_confirmed_card_without_signing_in(): void
+    {
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        $companion = $this->guestPayload(1)['guests'][0];
+        $reservations = app(Reservations::class);
+        $reservations->reserve($invitation, $slot->id, 1, [$companion]);
+
+        $cardUrl = route('rsvp.guest.show', $invitation->token);
+        $qrUrl = route('rsvp.guest.qr', $invitation->token);
+        $card = $this->get($cardUrl.'?edit=1&step=2')
+            ->assertOk()
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
+            ->assertSee('id="rsvp-ticket"', false)
+            ->assertSee($invitation->code)
+            ->assertSee('src="'.$qrUrl.'"', false)
+            ->assertSee('data-rsvp-print', false)
+            ->assertDontSee(MobileNumber::display($invitation->mobile))
+            ->assertDontSee($companion['first_name'].' '.$companion['last_name'])
+            ->assertDontSee(__('cheft-rsvp::ui.edit_response'));
+        $this->assertTrue($card->headers->hasCacheControlDirective('no-store'));
+
+        $qr = $this->get($qrUrl)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml')
+            ->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertSee('<svg', false);
+        $this->assertTrue($qr->headers->hasCacheControlDirective('no-store'));
+        $this->assertGuest();
+
+        $this->post(route('rsvp.guest.cancel', $invitation->token))->assertForbidden();
+        $this->assertSame('confirmed', $invitation->fresh()->response);
+
+        $reservations->cancel($invitation);
+        $this->get($cardUrl)->assertOk()->assertDontSee('id="rsvp-ticket"', false);
+        $this->get($qrUrl)->assertForbidden();
+    }
+
+    public function test_only_authenticated_owner_can_reserve_or_cancel_and_qr_requires_confirmation(): void
     {
         $event = $this->eventFixture();
         $slot = $this->slotFixture($event);
@@ -961,7 +1001,7 @@ final class RsvpTest extends TestCase
             ->assertSee('پارسا آزمایشی')->getContent();
         $document = new \DOMDocument;
         @$document->loadHTML($html);
-        $cells = (new \DOMXPath($document))->query('(//table)[1]/tbody/tr/td[2]/bdi');
+        $cells = (new \DOMXPath($document))->query('(//table)[1]/tbody/tr/td[2]/bdi[contains(concat(" ", normalize-space(@class), " "), " ui-mobile ")]');
         $this->assertSame(1, $cells->length);
         $this->assertSame(MobileNumber::display($owner->mobile), trim($cells->item(0)->textContent));
         $this->get(route('rsvp.admin.report', $event))->assertOk()

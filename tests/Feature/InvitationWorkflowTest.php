@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\SmsChannel;
 use App\Models\User;
 use App\Models\UserClubMembership;
+use App\Sms\SmsManager;
 use App\Sms\SmsRegistry;
 use App\Support\DatePresenter;
 use Hafezalkotob\CheftDispatch\Models\Shipment;
@@ -80,13 +81,13 @@ class InvitationWorkflowTest extends TestCase
         $this->assertDatabaseCount('rsvp_messages', 2);
         $this->assertSame(['printed', 'digital'], $i->fresh()->invitation_methods);
         $this->assertSame(35, $e->fresh()->delivery_notification_minutes);
-        $this->get(route('rsvp.admin.invitation.preview', $e))->assertOk();
+        $this->get(route('rsvp.admin.event.guests', $e))->assertOk();
         $this->get(route('rsvp.admin.invitation.history', [$e, $i]))->assertOk();
         if ($directory = getenv('INVITATION_REVIEW_DIR')) {
             if (! is_dir($directory)) {
                 mkdir($directory, 0777, true);
             }
-            foreach (['plan' => route('rsvp.admin.invitation.plan', $e), 'dispatch' => route('rsvp.admin.invitation.preview', $e), 'history' => route('rsvp.admin.invitation.history', [$e, $i]), 'address-zones' => route('dispatch.address-zones')] as $name => $url) {
+            foreach (['plan' => route('rsvp.admin.invitation.plan', $e), 'dispatch' => route('rsvp.admin.event.guests', $e), 'history' => route('rsvp.admin.invitation.history', [$e, $i]), 'address-zones' => route('dispatch.address-zones')] as $name => $url) {
                 file_put_contents($directory.'/'.$name.'.html', str_replace('http://localhost', 'http://127.0.0.1:8765', $this->get($url)->assertOk()->getContent()));
             }
         }
@@ -165,6 +166,55 @@ class InvitationWorkflowTest extends TestCase
         $this->assertSame(auth()->id(), $new->actor_id);
         $this->assertSame('failed', $original->fresh()->status);
         $this->post($url, ['request_key' => (string) Str::uuid(), 'confirmed' => '1'])->assertSessionHasErrors('rsvp');
+    }
+
+    public function test_history_retries_only_the_latest_definitely_failed_confirmation(): void
+    {
+        $event = $this->event();
+        $invitation = $this->invitation($event);
+        $invitation->update(['response' => 'confirmed']);
+        $older = $invitation->messages()->create(['kind' => 'confirmation', 'status' => 'failed']);
+        $original = $invitation->messages()->create(['kind' => 'confirmation', 'status' => 'failed']);
+        $log = app(SmsManager::class)->record('rsvp_confirmation', $invitation->mobile, [
+            'operation_key' => 'rsvp-message:'.$original->id,
+            'reference' => 'rsvp-message:'.$original->id,
+        ]);
+        $original->update(['sms_log_id' => $log->id]);
+        $history = route('rsvp.admin.invitation.history', [$event, $invitation]);
+        $url = route('rsvp.admin.invitation.message.resend', [$event, $invitation, $original]);
+        $oldUrl = route('rsvp.admin.invitation.message.resend', [$event, $invitation, $older]);
+        $key = (string) Str::uuid();
+
+        $log->update(['status' => 'uncertain']);
+        $this->get($history)->assertOk()->assertDontSee($url, false);
+        $this->post($url, ['request_key' => $key, 'confirmed' => '1'])->assertSessionHasErrors('rsvp');
+        Queue::assertNothingPushed();
+
+        $log->update(['status' => 'failed']);
+        $this->get($history)->assertOk()->assertSee($url, false)->assertDontSee($oldUrl, false);
+        $this->post($url, ['request_key' => $key, 'confirmed' => '1'])->assertSessionHasNoErrors();
+        $this->post($url, ['request_key' => $key, 'confirmed' => '1'])->assertSessionHasNoErrors();
+        $this->post($url, ['request_key' => (string) Str::uuid(), 'confirmed' => '1'])->assertSessionHasErrors('rsvp');
+
+        $retry = $invitation->messages()->firstOrFail();
+        $this->assertSame($original->id, $retry->resend_of);
+        $this->assertSame('confirmation', $retry->kind);
+        $this->assertSame('queued', $retry->status);
+        $this->assertSame('failed', $original->fresh()->status);
+        $this->assertSame('confirmed', $invitation->fresh()->response);
+        Queue::assertPushed(SendMessage::class, 1);
+
+        config(['sms.providers.iranpayamak.api_key' => 'fixture', 'sms.providers.iranpayamak.line_number' => '3000505']);
+        SmsChannel::create(['name' => 'rsvp_confirmation', 'enabled' => true, 'provider' => 'iranpayamak', 'patterns' => [
+            'iranpayamak' => ['id' => 'approved-pattern', 'template' => '%acceptance_code%'],
+        ]]);
+        Http::fake(['api.iranpayamak.com/ws/v1/sms/pattern' => Http::response(['status' => 'success', 'data' => ['id' => 51]])]);
+        (new SendMessage($retry->id))->handle(app(CheftSms::class));
+
+        Http::assertSent(fn ($request) => $request['code'] === 'approved-pattern'
+            && ((array) $request['attributes'])['acceptance_code'] === $invitation->code);
+        $this->assertSame('accepted', $retry->fresh()->smsLog->status);
+        $this->get($history)->assertOk()->assertDontSee($url, false);
     }
 
     public function test_email_and_sms_resends_are_separate_and_unconfirmed_requests_do_nothing(): void

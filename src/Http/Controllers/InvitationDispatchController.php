@@ -12,9 +12,9 @@ use Hafezalkotob\CheftRsvp\Services\InvitationDispatch;
 use Hafezalkotob\CheftRsvp\Services\InvitationMethods;
 use Hafezalkotob\CheftRsvp\Services\Messages;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 final class InvitationDispatchController
@@ -65,36 +65,9 @@ final class InvitationDispatchController
         return back()->with('status', __('cheft-rsvp::ui.saved'));
     }
 
-    public function preview(Request $r, Event $event)
+    public function preview(Request $r, Event $event): RedirectResponse
     {
-        $d = $r->validate(['q' => 'nullable|string|max:100', 'state' => ['nullable', Rule::in(['pending', 'launched', 'answered', 'missing_address', 'attention'])], 'club_level_id' => 'nullable|integer|exists:club_levels,id']);
-        $query = $event->invitations()->with('guest.identityProfile', 'guest.postalAddresses', 'guest.clubMembership.level', 'messages.smsLog');
-        if (filled($d['q'] ?? null)) {
-            $query->where(fn ($q) => $q->where('guest_name', 'like', '%'.$d['q'].'%')->orWhere('mobile', 'like', '%'.$d['q'].'%')->orWhereHas('guest', fn ($g) => $g->search($d['q'])));
-        }
-        if (($d['state'] ?? null) === 'pending') {
-            $query->whereNull('launched_at')->where('response', 'pending');
-        }
-        if (($d['state'] ?? null) === 'launched') {
-            $query->whereNotNull('launched_at');
-        }
-        if (($d['state'] ?? null) === 'answered') {
-            $query->where('response', '!=', 'pending');
-        }
-        if (($d['state'] ?? null) === 'missing_address') {
-            $query->whereDoesntHave('guest.postalAddresses');
-        }
-        if (($d['state'] ?? null) === 'attention') {
-            $query->whereHas('messages', fn ($q) => $q->whereIn('status', ['failed', 'uncertain'])->orWhereHas('smsLog', fn ($q) => $q->whereIn('status', ['failed', 'uncertain', 'unknown', 'undelivered'])));
-        }
-        if (! empty($d['club_level_id'])) {
-            $query->whereHas('guest.clubMembership', fn ($q) => $q->where('club_level_id', $d['club_level_id']));
-        }
-        $invitations = $query->orderBy('id')->paginate(50)->withQueryString();
-        $shipments = class_exists(Shipment::class) && Schema::hasTable('dispatch_shipments') ? Shipment::where('source_type', 'rsvp_invitation')->whereIn('source_id', $invitations->pluck('id'))->get()->keyBy('source_id') : collect();
-        $counts = ['total' => $event->invitations()->count(), 'pending' => $event->invitations()->whereNull('launched_at')->where('response', 'pending')->count(), 'launched' => $event->invitations()->whereNotNull('launched_at')->count(), 'answered' => $event->invitations()->where('response', '!=', 'pending')->count()];
-
-        return view('cheft-rsvp::admin.invitation-dispatch', compact('event', 'invitations', 'shipments', 'counts') + ['methodDefinitions' => app(InvitationMethods::class)->all(), 'levels' => ClubLevel::where('is_active', true)->orderBy('position')->get()]);
+        return to_route('rsvp.admin.event.guests', ['event' => $event] + $r->only('q', 'state', 'club_level_id', 'page'));
     }
 
     public function launch(Request $r, Event $event, InvitationDispatch $service)
@@ -132,13 +105,15 @@ final class InvitationDispatchController
         abort_unless($invitation->event_id === $event->id, 404);
     }
 
-    public function history(Event $event, Invitation $invitation)
+    public function history(Event $event, Invitation $invitation, Messages $service)
     {
         $this->scoped($event, $invitation);
         $messages = $invitation->messages()->with('actor.identityProfile', 'smsLog.deliveries')->paginate(25);
         $shipment = class_exists(Shipment::class) ? Shipment::where('source_type', 'rsvp_invitation')->where('source_id', $invitation->id)->with('zone', 'courier.identityProfile', 'history.actor')->first() : null;
 
-        return view('cheft-rsvp::admin.invitation-history', compact('event', 'invitation', 'messages', 'shipment'));
+        $retryableConfirmationId = $service->retryableConfirmation($invitation)?->id;
+
+        return view('cheft-rsvp::admin.invitation-history', compact('event', 'invitation', 'messages', 'shipment', 'retryableConfirmationId'));
     }
 
     public function resend(Request $r, Event $event, Invitation $invitation, Message $message, Messages $service)

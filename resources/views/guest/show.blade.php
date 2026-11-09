@@ -1,23 +1,28 @@
 @extends('cheft-rsvp::layouts.guest')
 @section('title', $invitation->event->title)
 @section('rsvp-content')
-<x-ui.page :title="$verified && $answered && !$editing ? ($invitation->response === 'confirmed' ? __('cheft-rsvp::ui.attendance_card_title', ['event' => $invitation->event->title]) : __('cheft-rsvp::ui.response_summary')) : __('cheft-rsvp::ui.invitation_response')">
-@if(!$verified)
+<x-ui.page :title="($cardOnly || ($verified && $answered && !$editing)) ? ($invitation->response === 'confirmed' ? __('cheft-rsvp::ui.attendance_card_title', ['event' => $invitation->event->title]) : __('cheft-rsvp::ui.response_summary')) : __('cheft-rsvp::ui.invitation_response')">
+@if(!$verified && !$cardOnly)
     <p class="rsvp-description">{{ $invitation->event->description }}</p>
     @guest
         <p>{{ __('cheft-rsvp::ui.login_to_respond_hint') }}</p>
-        <form method="POST" action="{{ route('rsvp.guest.login', $invitation->token) }}">@csrf<div class="ui-form-actions"><x-ui.button type="submit">{{ __('cheft-rsvp::ui.login_to_respond') }}</x-ui.button></div></form>
+        <form method="POST" action="{{ route('rsvp.guest.login', $invitation->token) }}">
+            @csrf
+            <div class="ui-form-actions">
+                <x-ui.button type="submit">{{ __('cheft-rsvp::ui.login_to_respond') }}</x-ui.button>
+            </div>
+        </form>
     @else
         <x-ui.alert type="error">{{ __('cheft-rsvp::ui.invitation_account_mismatch') }}</x-ui.alert>
     @endguest
-@elseif(!$levelAllowed)
+@elseif(!$levelAllowed && !$cardOnly)
     <x-ui.alert>{{ __('cheft-rsvp::ui.event_level_mismatch') }}</x-ui.alert>
 @else
     @if($answered && !$editing)
         <div data-rsvp-summary>
             @if($invitation->response === 'confirmed')
                 @include('cheft-rsvp::guest.ticket')
-                @if($invitation->guests->isNotEmpty())
+                @if($verified && $invitation->guests->isNotEmpty())
                     <section class="rsvp-companion-summary" aria-labelledby="rsvp-companion-title">
                         <h3 id="rsvp-companion-title">{{ __('cheft-rsvp::ui.companion_list') }}</h3>
                         <ol>
@@ -102,8 +107,10 @@
         @endif
         </section>
     @endif
-    @if($invitation->checkin)<x-ui.alert>{{ __('cheft-rsvp::ui.already_checked_in') }}</x-ui.alert>
-    @elseif(!$editable && !$canCancel)<p role="status">{{ __('cheft-rsvp::ui.'.($invitation->event->status === 'published' ? 'deadline_passed' : 'event_closed')) }}</p>@endif
+    @if($verified)
+        @if($invitation->checkin)<x-ui.alert>{{ __('cheft-rsvp::ui.already_checked_in') }}</x-ui.alert>
+        @elseif(!$editable && !$canCancel)<p role="status">{{ __('cheft-rsvp::ui.'.($invitation->event->status === 'published' ? 'deadline_passed' : 'event_closed')) }}</p>@endif
+    @endif
 @endif
 </x-ui.page>
 @endsection

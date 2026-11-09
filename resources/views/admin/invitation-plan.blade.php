@@ -1,6 +1,7 @@
 @extends('cheft-rsvp::layouts.panel')
+@section('title', __('cheft-rsvp::ui.invitation_settings'))
 @section('rsvp-content')
-<x-ui.page :title="__('cheft-rsvp::ui.invitation_plan')" :description="$event->title">
+<x-ui.page :title="__('cheft-rsvp::ui.invitation_settings')" :description="$event->title">
 <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
 <p class="field-hint">{{ __('cheft-rsvp::ui.plan_hint') }}</p>
 <form method="POST" action="{{ route('rsvp.admin.invitation.plan.save',$event) }}" class="ui-form-stack">

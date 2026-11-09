@@ -27,12 +27,14 @@ class EventGuestsTest extends TestCase
         $a = Event::create(['title' => 'Event A', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
         $b = Event::create(['title' => 'Event B', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
         $this->actingAs($root)->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertSee('Event A');
+        $this->get(route('rsvp.admin.invitation.preview', [$a, 'state' => 'attention', 'q' => 'Guest']))
+            ->assertRedirect(route('rsvp.admin.event.guests', ['event' => $a, 'q' => 'Guest', 'state' => 'attention']));
         $url = route('rsvp.admin.event.guests.store', $a);
         $this->post($url, ['event_id' => $b->id, 'guest_ids' => [$user->id]])->assertRedirect(route('rsvp.admin.event.guests', $a));
         $this->post($url, ['guest_ids' => [$user->id]])->assertSessionHasNoErrors();
         $this->assertSame(1, Invitation::where('event_id', $a->id)->where('guest_id', $user->id)->count());
         $this->assertSame(0, Invitation::where('event_id', $b->id)->count());
-        $this->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertViewHas('guests', fn ($guests) => $guests->contains('id', $user->id))->assertViewHas('candidates', fn ($guests) => ! $guests->contains('id', $user->id));
+        $this->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertViewHas('invitations', fn ($invitations) => $invitations->contains('guest_id', $user->id))->assertViewHas('candidates', fn ($guests) => ! $guests->contains('id', $user->id));
         Queue::assertNothingPushed();
         $this->actingAs($user)->get(route('rsvp.admin.event.guests', $a))->assertForbidden();
         $this->post($url, ['guest_ids' => [$root->id]])->assertForbidden();
@@ -48,10 +50,18 @@ class EventGuestsTest extends TestCase
         $level = ClubLevel::create(['slug' => 'gold', 'title_translations' => ['fa_IR' => 'گلد'], 'is_active' => true]);
         UserClubMembership::create(['user_id' => $a->id, 'club_level_id' => $level->id]);
         $event = Event::create(['title' => 'Filtered event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
+        $member = $this->makeUser(attributes: ['name' => 'Existing Guest']);
+        $this->post(route('rsvp.admin.event.guests.store', $event), ['guest_ids' => [$member->id]])->assertSessionHasNoErrors();
         $this->get(route('rsvp.admin.event.guests', [$event, 'picker' => 1, 'club_level_id' => $level->id, 'q' => 'Picker']))->assertOk()
             ->assertSee('data-rsvp-guest-reopen', false)
             ->assertViewHas('candidates', fn ($guests) => $guests->contains('id', $a->id) && ! $guests->contains('id', $b->id))
-            ->assertViewHas('guests', fn ($guests) => $guests->isEmpty());
+            ->assertViewHas('invitations', fn ($invitations) => $invitations->contains('guest_id', $member->id));
+
+        $this->get(route('rsvp.admin.event.guests', [$event, 'q' => 'Existing', 'picker' => 1, 'guest_q' => 'Picker Alpha']))
+            ->assertOk()
+            ->assertSee(route('rsvp.admin.invitation.launch', $event), false)
+            ->assertViewHas('invitations', fn ($invitations) => $invitations->contains('guest_id', $member->id))
+            ->assertViewHas('candidates', fn ($guests) => $guests->contains('id', $a->id) && ! $guests->contains('id', $b->id));
     }
 
     public function test_large_selection_adds_all_eligible_guests_and_never_sends_sms(): void

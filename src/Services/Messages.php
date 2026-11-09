@@ -20,6 +20,17 @@ final class Messages
         return $message;
     }
 
+    public function retryableConfirmation(Invitation $invitation): ?Message
+    {
+        if ($invitation->response !== 'confirmed' || ! $invitation->eligible() || $invitation->event->status !== 'published') {
+            return null;
+        }
+
+        $latest = $invitation->messages()->where('kind', 'confirmation')->where('channel', 'sms')->with('smsLog')->first();
+
+        return $latest?->status === 'failed' && $latest->smsLog?->status === 'failed' ? $latest : null;
+    }
+
     public function resend(Message $message, string $key, bool $confirmed): Message
     {
         return DB::transaction(function () use ($message, $key, $confirmed) {
@@ -29,14 +40,20 @@ final class Messages
 
                 return $existing;
             }
-            if (! $i->eligible() || $i->event->status !== 'published' || $i->response !== 'pending' || ($i->event->response_deadline && $i->event->response_deadline->lte(now()))) {
-                Reservations::fail('guest_unavailable');
-            }
-            if (! app(EventAudience::class)->allows($i->event, (int) $i->guest_id)) {
-                Reservations::fail('event_level_mismatch');
-            }
-            if (! in_array($message->kind, ['invitation', 'notice_invitation', 'digital_invitation', 'printed_delivery'], true) || ! $confirmed) {
-                Reservations::fail('resend_confirm_required');
+            if ($message->kind === 'confirmation') {
+                if (! $confirmed || $this->retryableConfirmation($i)?->id !== $message->id) {
+                    Reservations::fail('confirmation_resend_unavailable');
+                }
+            } else {
+                if (! $i->eligible() || $i->event->status !== 'published' || $i->response !== 'pending' || ($i->event->response_deadline && $i->event->response_deadline->lte(now()))) {
+                    Reservations::fail('guest_unavailable');
+                }
+                if (! app(EventAudience::class)->allows($i->event, (int) $i->guest_id)) {
+                    Reservations::fail('event_level_mismatch');
+                }
+                if (! in_array($message->kind, ['invitation', 'notice_invitation', 'digital_invitation', 'printed_delivery'], true) || ! $confirmed) {
+                    Reservations::fail('resend_confirm_required');
+                }
             }
             $sameOperation = $i->messages()->where('channel', $message->channel)->where('kind', $message->kind);
             if ((clone $sameOperation)->whereIn('status', ['queued', 'sending'])->exists() || (clone $sameOperation)->whereNotNull('resend_of')->where('created_at', '>', now()->subMinute())->exists()) {
