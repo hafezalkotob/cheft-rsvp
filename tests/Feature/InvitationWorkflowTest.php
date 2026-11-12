@@ -82,7 +82,15 @@ class InvitationWorkflowTest extends TestCase
         $this->assertSame(['printed', 'digital'], $i->fresh()->invitation_methods);
         $this->assertSame(35, $e->fresh()->delivery_notification_minutes);
         $this->get(route('rsvp.admin.event.guests', $e))->assertOk();
-        $this->get(route('rsvp.admin.invitation.history', [$e, $i]))->assertOk();
+        $this->get(route('rsvp.admin.invitation.history', [$e, $i]))->assertOk()
+            ->assertSee(__('cheft-rsvp::ui.guest_list'))
+            ->assertDontSee('ui-page-navigation', false);
+        $this->get(route('rsvp.admin.invitation.plan', $e))->assertOk()
+            ->assertSee(__('cheft-rsvp::ui.guest_list'))
+            ->assertSee(__('cheft-rsvp::ui.catalog_url'))
+            ->assertDontSee(__('cheft-rsvp::ui.plan_hint'))
+            ->assertDontSee(__('cheft-rsvp::ui.sms_settings_hint'))
+            ->assertDontSee('ui-page-navigation', false);
         if ($directory = getenv('INVITATION_REVIEW_DIR')) {
             if (! is_dir($directory)) {
                 mkdir($directory, 0777, true);

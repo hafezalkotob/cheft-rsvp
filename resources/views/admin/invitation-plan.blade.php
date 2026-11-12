@@ -2,8 +2,11 @@
 @section('title', __('cheft-rsvp::ui.invitation_settings'))
 @section('rsvp-content')
 <x-ui.page :title="__('cheft-rsvp::ui.invitation_settings')" :description="$event->title">
-<x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
-<p class="field-hint">{{ __('cheft-rsvp::ui.plan_hint') }}</p>
+<x-slot:actions>
+    @can('rsvp.invite')
+        <x-ui.button variant="secondary" :href="route('rsvp.admin.event.guests', $event)">{{ __('cheft-rsvp::ui.guest_list') }}</x-ui.button>
+    @endcan
+</x-slot:actions>
 <form method="POST" action="{{ route('rsvp.admin.invitation.plan.save',$event) }}" class="ui-form-stack">
 @csrf @method('PUT')
 <x-ui.edit-errors />
@@ -34,8 +37,6 @@ $chosen=$rule?->pivot->methods ? json_decode($rule->pivot->methods,true) : [$rul
 </div></td></tr>
 @endforeach
 </x-ui.table>
-<p class="field-hint">{{ __('cheft-rsvp::ui.sms_settings_hint') }}</p>
-@can('settings.sms.view')<a class="link" href="{{ url('/panel/settings?tab=sms') }}">{{ __('cheft-rsvp::ui.sms_settings') }}</a>@endcan
 <div class="ui-form-actions"><x-ui.button type="submit">{{ __('cheft-rsvp::ui.save') }}</x-ui.button></div>
 </form></x-ui.page>
 @endsection

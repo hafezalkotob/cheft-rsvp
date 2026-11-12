@@ -23,7 +23,8 @@
         </div>
 
         <form
-            class="rsvp-report-filters"
+            class="rsvp-report-filters ui-form-toolbar ui-filter-bar"
+            data-ui-ajax-filter data-ui-ajax-target="#rsvp-report-results"
             method="GET"
             action="{{ route('rsvp.admin.report', $event) }}"
         >
@@ -61,11 +62,10 @@
                 </x-ui.select>
             @endforeach
 
-            <x-ui.button type="submit" variant="secondary">
-                {{ __('cheft-rsvp::ui.filter') }}
-            </x-ui.button>
+            <x-ui.filter-submit />
         </form>
 
+        <div id="rsvp-report-results" class="ui-filter-results">
         <x-ui.table :caption="__('cheft-rsvp::ui.report')">
             <x-slot:head>
                 <tr>
@@ -162,5 +162,6 @@
         </p>
 
         <x-ui.pagination :paginator="$invitations" />
+        </div>
     </x-ui.page>
 @endsection

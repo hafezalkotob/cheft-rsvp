@@ -181,6 +181,7 @@ class SlotManagementTest extends TestCase
         $url = route('rsvp.admin.show', $event);
         $this->get($url)->assertOk()->assertSee(__('cheft-rsvp::ui.manage_slots'))->assertSee($event->title)
             ->assertSee('class="ui-table"', false)->assertSee('data-ui-dialog-open="rsvp-slot-new"', false)
+            ->assertSee(__('ui.actions.add'))->assertSee('href="'.route('rsvp.admin.index').'"', false)
             ->assertSee('data-ui-dialog-open="rsvp-slot-edit-'.$slot->id.'"', false)
             ->assertSee('data-ui-multi-select', false)->assertSee('name="club_level_ids[]"', false)->assertDontSee('href="'.route('rsvp.admin.edit', $event).'"', false);
         $this->get(route('rsvp.admin.index'))->assertOk()->assertSee('data-ui-dialog-open="rsvp-event-edit-'.$event->id.'"', false);

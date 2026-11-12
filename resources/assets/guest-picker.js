@@ -2,36 +2,29 @@
     const form = document.getElementById('rsvp-bulk');
     const count = form?.querySelector('[data-rsvp-selected-count]');
     const warning = form?.querySelector('[data-rsvp-selection-limit-message]');
+    const status = form?.querySelector('[data-rsvp-match-status]');
+    const submit = form?.querySelector('button[type="submit"]');
     const limit = Number(form?.dataset.rsvpSelectionLimit);
-    if (!form || !count || !warning || !limit || !window.FormDataEvent) return;
+    if (!form || !count || !warning || !status || !submit || !limit) return;
 
     const field = 'guest_ids[]';
     const locale = document.documentElement.lang.replaceAll('_', '-') || undefined;
-    const matching = form.querySelector('[data-rsvp-match-all]');
-    const all = matching?.querySelector('[data-rsvp-match-toggle]');
-    const status = matching?.querySelector('[data-rsvp-match-status]');
-    const refresh = matching?.querySelector('[data-rsvp-match-refresh]');
-    const table = document.getElementById('rsvp-guest-candidates');
-    const submit = form.querySelector('button[type="submit"]');
     let running = false;
-    let complete = false;
     let added = 0;
     let run = null;
-    if (matching && window.fetch) matching.hidden = false;
-
     const selected = () => form.querySelectorAll('input[name="guest_ids[]"]:checked:not(:disabled)').length;
     const update = () => {
         const size = selected();
+        const matching = form.dataset.rsvpMatchAll === '1';
         count.textContent = count.dataset.label.replace(':count', size.toLocaleString(locale));
-        count.hidden = !!all?.checked;
-        warning.hidden = !!all?.checked || size <= limit;
-        if (table) table.inert = !!all?.checked;
+        count.hidden = matching || size === 0;
+        warning.hidden = matching || size <= limit;
     };
     form.addEventListener('change', update);
     form.addEventListener('submit', event => {
-        if (all?.checked && window.fetch) {
+        if (form.dataset.rsvpMatchAll === '1' && window.fetch) {
             event.preventDefault();
-            if (!running && !complete) addMatching();
+            if (!running) addMatching();
         } else if (selected() > limit) {
             event.preventDefault();
             update();
@@ -45,18 +38,17 @@
     });
 
     async function addMatching() {
-        const dialog = form.closest('dialog');
         running = true;
-        all.disabled = true;
         submit.disabled = true;
         status.hidden = false;
-        refresh.hidden = true;
-        const show = message => { status.textContent = message.replace(':count', added.toLocaleString(locale)); };
-        show(matching.dataset.running);
+        const show = key => {
+            status.textContent = form.dataset[key].replace(':count', added.toLocaleString(locale));
+        };
+        show('rsvpMatchRunning');
         try {
             while (true) {
-                const body = run ? {run} : {q: matching.dataset.query || null, club_level_id: matching.dataset.level || null};
-                const response = await fetch(matching.dataset.url, {
+                const body = run ? {run} : {q: form.dataset.rsvpMatchQuery || null, club_level_id: form.dataset.rsvpMatchLevel || null};
+                const response = await fetch(form.dataset.rsvpMatchUrl, {
                     method: 'POST', credentials: 'same-origin', redirect: 'error',
                     headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': form.elements._token.value},
                     body: JSON.stringify(body),
@@ -70,20 +62,18 @@
                 added += result.added;
                 run = result.run;
                 if (!result.more) {
-                    complete = true;
-                    show(matching.dataset.complete);
-                    break;
+                    show('rsvpMatchComplete');
+                    window.location.assign(form.dataset.rsvpReturnUrl);
+                    return;
                 }
-                if (dialog && !dialog.open) throw new Error('Picker closed');
-                show(matching.dataset.running);
+                show('rsvpMatchRunning');
             }
         } catch {
-            show(matching.dataset.failed);
+            run = null;
+            show('rsvpMatchFailed');
         } finally {
             running = false;
-            // Keep the selected scope in place; refresh to change filters or select manually.
-            submit.disabled = complete;
-            refresh.hidden = false;
+            submit.disabled = false;
         }
     }
     update();
@@ -100,7 +90,7 @@
     if (!wrap || !body || !next) return;
     const more = document.createElement('button');
     more.type = 'button';
-    more.className = 'button button--secondary';
+    more.className = 'button button-secondary';
     more.textContent = config.dataset.retry;
     wrap.appendChild(more);
     pagination.hidden = true;
@@ -131,8 +121,10 @@
                 }
             });
             next = page.querySelector('#rsvp-picker-pagination a[rel="next"]')?.href;
-            const selectAll = document.querySelector('[data-rsvp-select-all]');
-            if (selectAll) selectAll.checked = false;
+            if (document.getElementById('rsvp-bulk')?.dataset.rsvpMatchAll === '1') {
+                body.querySelectorAll('input[name="guest_ids[]"]').forEach(input => { input.checked = true; });
+            }
+            table.dispatchEvent(new Event('change', {bubbles: true}));
             failed = false;
             if (!next) { observer.disconnect(); more.remove(); }
             else { observer.unobserve(more); observer.observe(more); }

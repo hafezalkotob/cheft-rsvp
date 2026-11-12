@@ -11,7 +11,11 @@
     @endphp
 
     <x-ui.page :title="__('cheft-rsvp::ui.history')" :description="$event->title.' — '.$invitation->guest_name">
-        <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
+        <x-slot:actions>
+            @can('rsvp.invite')
+                <x-ui.button variant="secondary" :href="route('rsvp.admin.event.guests', $event)">{{ __('cheft-rsvp::ui.guest_list') }}</x-ui.button>
+            @endcan
+        </x-slot:actions>
         <x-ui.edit-errors />
         <p class="field-hint">{{ __('cheft-rsvp::ui.history_hint') }}</p>
 

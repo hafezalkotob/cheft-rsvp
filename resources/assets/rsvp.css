@@ -283,6 +283,26 @@
     flex: 1 1 14rem;
 }
 
+.rsvp-guests-toolbar {
+    margin: 0;
+}
+
+.rsvp-guests-toolbar > .rsvp-guests-search {
+    flex: 0 1 18rem;
+    min-inline-size: min(var(--control-min-width), 100%);
+    max-inline-size: 100%;
+}
+
+.rsvp-guests-toolbar > .ui-filter-popover {
+    margin-inline-start: auto;
+}
+
+@media (max-width: 40rem) {
+    .rsvp-guests-toolbar > .ui-filter-popover {
+        margin-inline-start: 0;
+    }
+}
+
 .rsvp-report-filters {
     display: flex;
     flex-wrap: wrap;

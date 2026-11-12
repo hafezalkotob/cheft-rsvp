@@ -3,7 +3,8 @@
 @section('rsvp-content')
 <x-ui.page :title="__('cheft-rsvp::ui.manage_slots')" :description="$event->title">
     <x-slot:actions>
-        <x-ui.button type="button" data-ui-dialog-open="rsvp-slot-new">{{ __('cheft-rsvp::ui.add_slot') }}</x-ui.button>
+        <x-ui.add-button data-ui-dialog-open="rsvp-slot-new" :aria-label="__('cheft-rsvp::ui.add_slot')" :title="__('cheft-rsvp::ui.add_slot')" />
+        <x-ui.button variant="secondary" :href="route('rsvp.admin.index')">{{ __('cheft-rsvp::ui.events') }}</x-ui.button>
     </x-slot:actions>
     <p class="field-hint">{{ __('cheft-rsvp::ui.slot_rules') }}</p>
     <x-ui.table :caption="__('cheft-rsvp::ui.slots')">

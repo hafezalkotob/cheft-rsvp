@@ -4,23 +4,26 @@
 <x-ui.page :title="__('cheft-rsvp::ui.manage_guests')" :description="$event->title">
 <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation')</x-slot:navigation>
 <x-slot:actions>
-    <x-ui.button data-ui-dialog-open="rsvp-guest-picker" :disabled="$event->status === 'closed'">{{ __('cheft-rsvp::ui.select_guest') }}</x-ui.button>
-    @if (\Illuminate\Support\Facades\Route::has('dispatch.batches'))
-        @can('dispatch.view')
-            <x-ui.button variant="secondary" :href="route('dispatch.batches')">{{ __('cheft-rsvp::ui.manage_dispatch') }}</x-ui.button>
-        @endcan
-    @endif
+    <x-ui.add-button data-ui-dialog-open="rsvp-guest-picker" :disabled="$event->status === 'closed'" :aria-label="__('cheft-rsvp::ui.select_guest')" :title="__('cheft-rsvp::ui.select_guest')" />
+    @can('rsvp.manage')
+        <x-ui.button variant="secondary" :href="route('rsvp.admin.index')">{{ __('cheft-rsvp::ui.events') }}</x-ui.button>
+    @endcan
 </x-slot:actions>
-<p class="field-hint">{{ __('cheft-rsvp::ui.dispatch_workflow_hint') }}</p>
+<form method="GET" action="{{ route('rsvp.admin.event.guests', $event) }}" class="ui-form-toolbar ui-filter-bar rsvp-guests-toolbar" data-ui-ajax-filter data-ui-ajax-target="#rsvp-invitation-results">
+    <div class="rsvp-guests-search">
+        <x-ui.input name="q" type="search" :label="__('cheft-rsvp::ui.search')" :value="($filters['q'] ?? null)" :old-input="false" maxlength="100" />
+    </div>
+    <x-ui.filter-popover :active="filled($filters['state'] ?? null) || filled($filters['club_level_id'] ?? null)">
+            <x-ui.select name="state" :label="__('cheft-rsvp::ui.dispatch_status')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach(['pending','launched','answered','missing_address','attention'] as $state)<option value="{{ $state }}" @selected(($filters['state'] ?? null)===$state)>{{ __('cheft-rsvp::ui.count_'.$state) }}</option>@endforeach</x-ui.select>
+            <x-ui.select name="club_level_id" :label="__('cheft-rsvp::ui.club_level_filter')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach($levels as $level)<option value="{{ $level->id }}" @selected((string)($filters['club_level_id'] ?? null)===(string)$level->id)>{{ $level->title() }}</option>@endforeach</x-ui.select>
+            <a class="link" href="{{ route('rsvp.admin.event.guests', $event) }}" data-ui-ajax-clear @if(!filled($filters['q'] ?? null) && !filled($filters['state'] ?? null) && !filled($filters['club_level_id'] ?? null)) hidden @endif>{{ __('cheft-rsvp::ui.clear_filters') }}</a>
+    </x-ui.filter-popover>
+    <x-ui.filter-submit />
+</form>
+<div id="rsvp-invitation-results" class="ui-filter-results">
 <x-ui.status-tabs :label="__('cheft-rsvp::ui.dispatch_status')">
 @foreach($counts as $state=>$count)<a class="ui-page-tab" aria-current="{{ ($filters['state'] ?? null)===$state || ($state==='total' && !($filters['state'] ?? null)) ? 'page':'false' }}" href="{{ route('rsvp.admin.event.guests', ['event' => $event, 'state' => $state === 'total' ? null : $state] + $filters) }}">{{ __('cheft-rsvp::ui.count_'.$state) }}: {{ $count }}</a>@endforeach
 </x-ui.status-tabs>
-<form method="GET" action="{{ route('rsvp.admin.event.guests', $event) }}" class="ui-form-toolbar ui-filter-bar">
-<x-ui.input name="q" type="search" :label="__('cheft-rsvp::ui.search')" :value="($filters['q'] ?? null)" :old-input="false" maxlength="100" />
-<x-ui.select name="state" :label="__('cheft-rsvp::ui.dispatch_status')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach(['pending','launched','answered','missing_address','attention'] as $state)<option value="{{ $state }}" @selected(($filters['state'] ?? null)===$state)>{{ __('cheft-rsvp::ui.count_'.$state) }}</option>@endforeach</x-ui.select>
-<x-ui.select name="club_level_id" :label="__('cheft-rsvp::ui.club_level_filter')"><option value="">{{ __('cheft-rsvp::ui.all') }}</option>@foreach($levels as $level)<option value="{{ $level->id }}" @selected((string)($filters['club_level_id'] ?? null)===(string)$level->id)>{{ $level->title() }}</option>@endforeach</x-ui.select>
-<x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.filter') }}</x-ui.button>
-</form>
 <form method="POST" action="{{ route('rsvp.admin.invitation.launch',$event) }}" class="ui-form-stack">
 @csrf <x-ui.edit-errors />
 <x-ui.table class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.manage_guests')">
@@ -57,6 +60,7 @@ $shipment=$shipments->get($i->id);
 <x-ui.checkbox id="launch-confirmation" name="confirmed" value="1" :label="__('cheft-rsvp::ui.launch_confirmation')" />
 <div class="ui-form-actions"><x-ui.button type="submit" :disabled="$event->status!=='published' || !$counts['pending']">{{ __('cheft-rsvp::ui.launch_selected') }}</x-ui.button></div>
 </form><x-ui.pagination :paginator="$invitations" />
+</div>
 </x-ui.page>
 
 <div @if(request('picker') === '1' || old('_guest_picker') === '1') data-rsvp-guest-reopen @endif>
@@ -71,29 +75,24 @@ $shipment=$shipments->get($i->id);
                     @foreach($clubLevels as $level)<option value="{{ $level->id }}" @selected((string)($pickerFilters['club_level_id'] ?? null) === (string)$level->id)>{{ $level->title() }}</option>@endforeach
                 </x-ui.select>
             @endif
-        <x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.filter') }}</x-ui.button>
+        <x-ui.filter-submit />
     </form>
-    <form id="rsvp-bulk" method="POST" action="{{ route('rsvp.admin.event.guests.store', $event) }}" class="settings-form" data-rsvp-selection-limit="{{ $guestSelectionLimit }}">
+    <form id="rsvp-bulk" method="POST" action="{{ route('rsvp.admin.event.guests.store', $event) }}" class="settings-form" data-rsvp-selection-limit="{{ $guestSelectionLimit }}"
+        data-rsvp-match-url="{{ route('rsvp.admin.event.guests.matching', $event) }}"
+        data-rsvp-match-query="{{ $pickerFilters['q'] ?? '' }}" data-rsvp-match-level="{{ $pickerFilters['club_level_id'] ?? '' }}"
+        data-rsvp-return-url="{{ route('rsvp.admin.event.guests', ['event' => $event] + $filters) }}"
+        data-rsvp-match-running="{{ __('cheft-rsvp::ui.matching_guest_running') }}"
+        data-rsvp-match-complete="{{ __('cheft-rsvp::ui.matching_guest_complete') }}"
+        data-rsvp-match-failed="{{ __('cheft-rsvp::ui.matching_guest_failed') }}">
         @csrf
         <input type="hidden" name="_guest_picker" value="1">
         <x-ui.edit-errors />
         <p class="field-hint" role="status">{{ __('cheft-rsvp::ui.matching_guests', ['count' => $candidates->total()]) }}</p>
-        @if($candidates->total() > 0 && $event->status !== 'closed' && ! $event->response_deadline?->isPast())
-            <div data-rsvp-match-all hidden
-                data-url="{{ route('rsvp.admin.event.guests.matching', $event) }}"
-                data-query="{{ ($pickerFilters['q'] ?? null) }}" data-level="{{ ($pickerFilters['club_level_id'] ?? null) }}"
-                data-running="{{ __('cheft-rsvp::ui.matching_guest_running') }}"
-                data-complete="{{ __('cheft-rsvp::ui.matching_guest_complete') }}"
-                data-failed="{{ __('cheft-rsvp::ui.matching_guest_failed') }}">
-                <label><input type="checkbox" data-rsvp-match-toggle> {{ __('cheft-rsvp::ui.select_all_matching_guests', ['count' => $candidates->total()]) }}</label>
-                <p class="field-hint" role="status" data-rsvp-match-status hidden></p>
-                <a href="{{ route('rsvp.admin.event.guests', ['event' => $event] + $filters) }}" data-rsvp-match-refresh hidden>{{ __('cheft-rsvp::ui.refresh_guest_list') }}</a>
-            </div>
-        @endif
         <p class="field-hint" role="status" data-rsvp-selected-count data-label="{{ __('cheft-rsvp::ui.selected_guest_count', ['count' => ':count']) }}" hidden></p>
         <p class="field-hint" role="alert" data-rsvp-selection-limit-message hidden>{{ __('cheft-rsvp::ui.guest_selection_limit', ['limit' => $guestSelectionLimit]) }}</p>
+        <p class="field-hint" role="status" data-rsvp-match-status hidden></p>
         <x-ui.table id="rsvp-guest-candidates" class="ui-table--fit" :wrap="true" :caption="__('cheft-rsvp::ui.select_guests')">
-            <x-slot:head><tr>@include('cheft-rsvp::hooks.select-header')<th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th></tr></x-slot:head>
+            <x-slot:head><tr>@include('cheft-rsvp::hooks.select-header', ['candidateCount' => $candidates->total()])<th>{{ __('cheft-rsvp::ui.name') }}</th><th>{{ __('cheft-rsvp::ui.mobile') }}</th></tr></x-slot:head>
             @forelse($candidates as $guest)
                 <tr><td><input type="checkbox" name="guest_ids[]" form="rsvp-bulk" value="{{ $guest->id }}" aria-label="{{ __('cheft-rsvp::ui.select') }} {{ $guest->displayName() }}"></td><td><x-ui.user-name :user="$guest" /></td><td><bdi class="ui-mobile" dir="ltr">{{ \App\Support\MobileNumber::display($guest->mobile) }}</bdi></td></tr>
             @empty<tr><td colspan="3">{{ __('cheft-rsvp::ui.empty') }}</td></tr>@endforelse

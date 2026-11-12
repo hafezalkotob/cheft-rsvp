@@ -26,7 +26,12 @@ class EventGuestsTest extends TestCase
         $user = $this->makeUser();
         $a = Event::create(['title' => 'Event A', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
         $b = Event::create(['title' => 'Event B', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
-        $this->actingAs($root)->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertSee('Event A');
+        $this->actingAs($root)->get(route('rsvp.admin.event.guests', $a))->assertOk()->assertSee('Event A')
+            ->assertSee('data-rsvp-select-all', false)->assertDontSee('data-rsvp-match-toggle', false)
+            ->assertSee('rsvp-guests-toolbar', false)->assertSee('ui-filter-popover', false)
+            ->assertSee('data-ui-ajax-clear', false)->assertSee(route('rsvp.admin.index'), false)
+            ->assertSee(__('ui.actions.add'))
+            ->assertDontSee(__('cheft-rsvp::ui.dispatch_workflow_hint'));
         $this->get(route('rsvp.admin.invitation.preview', [$a, 'state' => 'attention', 'q' => 'Guest']))
             ->assertRedirect(route('rsvp.admin.event.guests', ['event' => $a, 'q' => 'Guest', 'state' => 'attention']));
         $url = route('rsvp.admin.event.guests.store', $a);
