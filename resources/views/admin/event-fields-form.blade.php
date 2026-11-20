@@ -32,7 +32,7 @@
                     name="status"
                     :label="__('cheft-rsvp::ui.status')"
                 >
-                    @foreach (['draft', 'published', 'closed'] as $status)
+                    @foreach (['draft', 'published', 'closed', 'cancelled'] as $status)
                         <option
                             value="{{ $status }}"
                             @selected(($useOld ? old('status', $event->status) : $event->status) === $status)

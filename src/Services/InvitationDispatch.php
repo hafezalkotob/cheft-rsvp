@@ -15,10 +15,13 @@ final class InvitationDispatch
     /** @deprecated Use InvitationMethods::keys() for extensible method lists. */
     public const METHODS = ['printed', 'digital', 'sms'];
 
-    public function launch(Event $event, array $ids, array $overrides = [], array $addresses = []): void
+    public function launch(Event $event, array $ids, array $overrides = [], array $addresses = [], bool $automatic = false): void
     {
-        DB::transaction(function () use ($event, $ids, $overrides, $addresses): void {
+        DB::transaction(function () use ($event, $ids, $overrides, $addresses, $automatic): void {
             $e = Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            if ($automatic && $e->invitation_mode !== 'automatic') {
+                Reservations::fail('automatic_disabled');
+            }
             if ($e->status !== 'published' || ($e->response_deadline && $e->response_deadline->lte(now()))) {
                 Reservations::fail('event_closed');
             }
@@ -43,6 +46,9 @@ final class InvitationDispatch
                 }
                 $i->setRelation('event', $e);
                 foreach ($methods as $method) {
+                    if ($method === 'sms' && in_array('digital', $methods, true)) {
+                        continue;
+                    }
                     app(InvitationMethods::class)->handler($method)->launch($i, ! empty($addresses[$i->id]) ? (int) $addresses[$i->id] : null);
                 }
                 $i->update(['invitation_method' => $methods[0], 'invitation_methods' => $methods, 'launched_at' => now()]);
@@ -75,7 +81,7 @@ final class InvitationDispatch
             return;
         }
         // A delivery correction must not resend a notification already sent or uncertain.
-        if (Message::where('invitation_id', $i->id)->where('kind', 'printed_delivery')->whereIn('status', ['sent', 'sending', 'failed', 'uncertain'])->exists()) {
+        if (Message::where('invitation_id', $i->id)->where('kind', 'printed_delivery')->whereIn('status', ['sent', 'accepted', 'delivered', 'undelivered', 'unknown', 'sending', 'failed', 'uncertain'])->exists()) {
             return;
         }
         app(Messages::class)->schedule($i, 'printed_delivery', $s->delivered_at->addMinutes($i->event->delivery_notification_minutes ?? 120), 'delivery:'.$s->id.':'.$s->revision, ['shipment_id' => $s->id, 'shipment_revision' => $s->revision]);
@@ -90,7 +96,7 @@ final class InvitationDispatch
             ->whereNotExists(function ($query): void {
                 $query->selectRaw('1')->from('rsvp_messages')
                     ->whereColumn('rsvp_messages.shipment_id', 'dispatch_shipments.id')
-                    ->where(fn ($q) => $q->whereColumn('rsvp_messages.shipment_revision', 'dispatch_shipments.revision')->orWhereIn('rsvp_messages.status', ['sent', 'sending', 'failed', 'uncertain']))
+                    ->where(fn ($q) => $q->whereColumn('rsvp_messages.shipment_revision', 'dispatch_shipments.revision')->orWhereIn('rsvp_messages.status', ['sent', 'accepted', 'delivered', 'undelivered', 'unknown', 'sending', 'failed', 'uncertain']))
                     ->where('rsvp_messages.kind', 'printed_delivery');
             })->chunkById(200, function ($rows): void {
                 foreach ($rows as $s) {

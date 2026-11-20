@@ -37,11 +37,13 @@ class GuestTerminologyTest extends TestCase
         $document = new \DOMDocument;
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
         $actions = (new \DOMXPath($document))->query('//tbody/tr[1]/td[last()]//*[self::a or self::button]');
-        $this->assertSame(4, $actions->length);
+        $this->assertSame(5, $actions->length);
         $this->assertSame('rsvp-event-edit-'.$event->id, $actions->item(0)->getAttribute('data-ui-dialog-open'));
         $this->assertSame(route('rsvp.admin.show', $event), $actions->item(1)->getAttribute('href'));
-        $this->assertSame(route('rsvp.admin.event.guests', $event), $actions->item(2)->getAttribute('href'));
-        $this->assertSame(route('rsvp.admin.report', $event), $actions->item(3)->getAttribute('href'));
+        $this->assertSame(route('rsvp.admin.operators.index', $event), $actions->item(2)->getAttribute('href'));
+        $this->assertSame(route('rsvp.admin.event.guests', $event), $actions->item(3)->getAttribute('href'));
+        $this->assertSame(route('rsvp.reception.index', $event), $actions->item(4)->getAttribute('href'));
+        $this->get(route('rsvp.admin.event.guests', $event))->assertOk()->assertSee(route('rsvp.admin.event.guests', ['event' => $event, 'view' => 'attendance']), false);
         $this->assertSame(url('/panel/rsvp/events/'.$event->id.'/guests'), route('rsvp.admin.event.guests', $event));
         $this->get('/panel/rsvp/events/'.$event->id.'/users')->assertNotFound();
     }
@@ -57,7 +59,7 @@ class GuestTerminologyTest extends TestCase
         $this->assertSame($guest->id, $invitation->guest_id);
         $this->assertTrue($invitation->guest->is($guest));
         $this->assertDatabaseCount('rsvp_invitations', 1);
-        $this->post(route('rsvp.admin.event.guests.store', $event), ['user_ids' => [$guest->id]])->assertSessionHasErrors('guest_ids');
+        $this->post(route('rsvp.admin.event.guests.store', $event), ['user_ids' => [$guest->id]])->assertSessionHasErrors('guest_ids', null, 'rsvpGuests');
         $this->actingAs($guest)->get($url)->assertForbidden();
     }
 

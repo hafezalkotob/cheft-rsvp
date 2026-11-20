@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\SmsChannel;
 use App\Models\User;
 use App\Models\UserClubMembership;
+use App\Sms\SmsApiLimiter;
 use App\Sms\SmsManager;
 use App\Sms\SmsRegistry;
 use App\Support\DatePresenter;
@@ -150,10 +151,40 @@ class InvitationWorkflowTest extends TestCase
         $this->assertDatabaseCount('sms_logs', 1);
     }
 
+    public function test_api_capacity_defers_a_guest_message_without_losing_it_or_sending_twice(): void
+    {
+        $this->freezeTime();
+        $e = $this->event();
+        $i = $this->invitation($e);
+        SmsChannel::create(['name' => 'rsvp_notice_invitation', 'enabled' => true, 'provider' => 'iranpayamak', 'patterns' => ['iranpayamak' => ['id' => 'event-pattern', 'parameters' => ['event' => 'event', 'link' => 'link']]]]);
+        config(['sms.providers.iranpayamak' => ['api_key' => 'rate-fixture', 'line_number' => '3000']]);
+        Http::fake(['api.iranpayamak.com/*' => Http::response(['status' => 'success', 'data' => ['id' => 123]])]);
+        app(InvitationDispatch::class)->launch($e, [$i->id]);
+        $m = Message::firstOrFail();
+        for ($n = 0; $n < 45; $n++) {
+            app(SmsApiLimiter::class)->acquire('iranpayamak', 'rate-fixture');
+        }
+        $job = (new SendMessage($m->id))->withFakeQueueInteractions();
+        $job->handle(app(CheftSms::class));
+        $job->assertReleased(61);
+        $this->assertSame('queued', $m->fresh()->status);
+        $this->assertSame('queued', $m->fresh()->smsLog->status);
+        $this->assertSame(now()->addSeconds(61)->timestamp, $m->fresh()->available_at->timestamp);
+        $this->assertSame('ApiRateLimited', $m->fresh()->error);
+        $this->assertDatabaseCount('sms_attempts', 0);
+        Http::assertNothingSent();
+        $this->travel(61)->seconds();
+        (new SendMessage($m->id))->handle(app(CheftSms::class));
+        (new SendMessage($m->id))->handle(app(CheftSms::class));
+        Http::assertSentCount(1);
+        $this->assertSame('accepted', $m->fresh()->status);
+    }
+
     public function test_all_rsvp_patterns_are_registered_in_global_sms_settings(): void
     {
         $channels = app(SmsRegistry::class)->channels();
-        foreach (['invitation', 'confirmation', 'notice_invitation', 'digital_invitation', 'printed_delivery'] as $kind) {
+        $this->assertArrayNotHasKey('rsvp_invitation', $channels);
+        foreach (['confirmation', 'notice_invitation', 'digital_invitation', 'printed_delivery'] as $kind) {
             $this->assertArrayHasKey('rsvp_'.$kind, $channels);
         }
         $this->get('/panel/settings?tab=sms')->assertOk()->assertSee('rsvp_digital_invitation')->assertSee('rsvp_printed_delivery');
@@ -274,7 +305,7 @@ class InvitationWorkflowTest extends TestCase
         $this->post($url, $d)->assertSessionHasNoErrors();
         $this->assertNotNull($i->fresh()->launched_at);
         $this->assertNull($foreign->fresh()->launched_at);
-        $this->post($url, $d)->assertSessionHasErrors('rsvp');
+        $this->post($url, $d)->assertSessionHasErrors('rsvp', null, 'rsvpGuests');
         $this->assertDatabaseCount('rsvp_messages', 1);
     }
 
@@ -282,7 +313,7 @@ class InvitationWorkflowTest extends TestCase
     {
         $e = $this->event();
         $i = $this->invitation($e);
-        $this->post(route('rsvp.admin.invitation.launch', $e), ['confirmed' => '1', 'invitation_ids' => [$i->id], 'methods_present' => [$i->id => '1']])->assertSessionHasErrors('rsvp');
+        $this->post(route('rsvp.admin.invitation.launch', $e), ['confirmed' => '1', 'invitation_ids' => [$i->id], 'methods_present' => [$i->id => '1']])->assertSessionHasErrors('rsvp', null, 'rsvpGuests');
         $this->assertDatabaseCount('rsvp_messages', 0);
     }
 
@@ -328,13 +359,13 @@ class InvitationWorkflowTest extends TestCase
             $ids[] = $this->invitation($e, $u)->id;
         }
         $this->post(route('rsvp.admin.invitation.launch', $e), ['all_pending' => '1', 'confirmed' => '1'])->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('rsvp_messages',1000);
-        $this->assertSame(1000,$e->invitations()->whereNotNull('launched_at')->count());
+        $this->assertDatabaseCount('rsvp_messages', 1000);
+        $this->assertSame(1000, $e->invitations()->whereNotNull('launched_at')->count());
     }
 
     public function test_unknown_method_or_invalid_delay_is_rejected(): void
     {
         $e = $this->event();
-        $this->put(route('rsvp.admin.invitation.plan.save',$e),['restrict_club_levels' => '0', 'default_invitation_methods' => ['whatsapp'], 'delivery_notification_minutes' => -1])->assertSessionHasErrors(['default_invitation_methods.0', 'delivery_notification_minutes']);
+        $this->put(route('rsvp.admin.invitation.plan.save', $e), ['restrict_club_levels' => '0', 'default_invitation_methods' => ['whatsapp'], 'delivery_notification_minutes' => -1])->assertSessionHasErrors(['default_invitation_methods.0', 'delivery_notification_minutes']);
     }
 }

@@ -37,6 +37,7 @@
             </tr>
         @empty<tr><td colspan="7">{{ __('cheft-rsvp::ui.no_slots') }}</td></tr>@endforelse
     </x-ui.table>
+    @include('cheft-rsvp::admin.event-history')
 </x-ui.page>
 <div class="rsvp-slot-dialogs" @if(is_string(old('_slot_form'))) data-rsvp-slot-reopen="{{ old('_slot_form') }}" @endif>
     @foreach ($event->slots as $slot)

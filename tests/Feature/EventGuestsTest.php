@@ -82,7 +82,7 @@ class EventGuestsTest extends TestCase
         }
 
         $invalid = $this->makeUser(attributes: ['restricted_at' => now()]);
-        $this->post($url, ['guest_selection' => implode(',', [...$ids, $invalid->id])])->assertSessionHasErrors();
+        $this->post($url, ['guest_selection' => implode(',', [...$ids, $invalid->id])])->assertSessionHasErrors([], null, 'rsvpGuests');
         $this->assertSame(0, Invitation::where('event_id', $event->id)->count());
 
         $this->post($url, ['guest_selection' => implode(',', $ids)])->assertSessionHasNoErrors();
@@ -97,8 +97,8 @@ class EventGuestsTest extends TestCase
         $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
         $event = Event::create(['title' => 'Bulk event', 'venue' => 'Venue', 'status' => 'draft', 'timezone' => 'UTC']);
         $url = route('rsvp.admin.event.guests.store', $event);
-        $this->post($url, ['guest_selection' => '1,1'])->assertSessionHasErrors('guest_selection');
-        $this->post($url, ['guest_selection' => implode(',', range(1, 1001))])->assertSessionHasErrors('guest_selection');
+        $this->post($url, ['guest_selection' => '1,1'])->assertSessionHasErrors('guest_selection', null, 'rsvpGuests');
+        $this->post($url, ['guest_selection' => implode(',', range(1, 1001))])->assertSessionHasErrors('guest_selection', null, 'rsvpGuests');
         $this->assertSame(0, Invitation::where('event_id', $event->id)->count());
     }
 

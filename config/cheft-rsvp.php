@@ -2,8 +2,8 @@
 
 return [
     'timezone' => env('RSVP_TIMEZONE', 'Asia/Tehran'),
-    'otp_message' => env('RSVP_OTP_MESSAGE', 'otp'),
-    'queue' => env('RSVP_QUEUE', 'default'),
+    'otp_message' => env('RSVP_OTP_MESSAGE', 'rsvp_reception_otp'),
+    'queue' => env('RSVP_QUEUE', env('SMS_QUEUE', 'sms')),
     'otp_seconds' => 180,
     'reception_session_minutes' => 5,
     'messages' => [
@@ -26,13 +26,6 @@ return [
             'patterns' => [
                 'smsir' => ['id' => env('SMSIR_RSVP_NOTICE_INVITATION_TEMPLATE_ID'), 'parameters' => ['event' => 'EVENT', 'link' => 'LINK']],
                 'iranpayamak' => ['id' => env('IRANPAYAMAK_RSVP_NOTICE_INVITATION_PATTERN_CODE'), 'parameters' => ['event' => 'event', 'link' => 'link']],
-            ],
-        ],
-        'rsvp_invitation' => [
-            'provider' => env('RSVP_SMS_PROVIDER', 'smsir'),
-            'patterns' => [
-                'smsir' => ['id' => env('SMSIR_RSVP_INVITATION_TEMPLATE_ID'), 'parameters' => ['event' => 'EVENT', 'link' => 'LINK']],
-                'iranpayamak' => ['id' => env('IRANPAYAMAK_RSVP_INVITATION_PATTERN_CODE'), 'parameters' => ['event' => 'event', 'link' => 'link']],
             ],
         ],
         'rsvp_confirmation' => [

@@ -1,8 +1,12 @@
 @extends('cheft-rsvp::layouts.guest')
 @section('title', $invitation->event->title)
+@section('guest-page-class', 'rsvp-response-page')
 @section('rsvp-content')
-<x-ui.page :title="($cardOnly || ($verified && $answered && !$editing)) ? ($invitation->response === 'confirmed' ? __('cheft-rsvp::ui.attendance_card_title', ['event' => $invitation->event->title]) : __('cheft-rsvp::ui.response_summary')) : __('cheft-rsvp::ui.invitation_response')">
-@if(!$verified && !$cardOnly)
+<section class="ui-page rsvp-response-card" aria-label="{{ ($cardOnly || ($verified && $answered && !$editing)) ? ($invitation->response === 'confirmed' ? __('cheft-rsvp::ui.attendance_card_title', ['event' => $invitation->event->title]) : __('cheft-rsvp::ui.response_summary')) : __('cheft-rsvp::ui.invitation_response') }}">
+<div class="ui-page-content">
+@if($invitation->event->status === 'cancelled')
+    <x-ui.alert type="error">{{ __('cheft-rsvp::ui.event_cancelled_guest') }}</x-ui.alert>
+@elseif(!$verified && !$cardOnly)
     <p class="rsvp-description">{{ $invitation->event->description }}</p>
     @guest
         <p>{{ __('cheft-rsvp::ui.login_to_respond_hint') }}</p>
@@ -17,6 +21,10 @@
     @endguest
 @elseif(!$levelAllowed && !$cardOnly)
     <x-ui.alert>{{ __('cheft-rsvp::ui.event_level_mismatch') }}</x-ui.alert>
+    <p>{{ __('cheft-rsvp::ui.allowed_levels') }}: @foreach($invitation->event->clubLevels as $level)<x-ui.club-level :level="$level" /> @endforeach</p>
+    @if($upgradeParameters)
+        <div class="ui-form-actions"><x-ui.button :href="route('panel.club.checkout', $upgradeParameters + ['return_to' => route('rsvp.guest.show', $invitation->token, false)])">{{ __('cheft-rsvp::ui.upgrade_continue') }}</x-ui.button></div>
+    @endif
 @else
     @if($answered && !$editing)
         <div data-rsvp-summary>
@@ -36,7 +44,7 @@
                 <p>{{ __('cheft-rsvp::ui.decline_thanks') }}</p>
             @endif
             @if($invitation->response === 'confirmed' || $editable)
-                <div class="ui-form-actions rsvp-card-actions">
+                <div class="ui-form-actions rsvp-card-actions rsvp-ticket-actions">
                     @if($invitation->response === 'confirmed')<x-ui.button type="button" class="rsvp-no-print" data-rsvp-print>{{ __('cheft-rsvp::ui.print') }}</x-ui.button>@endif
                     @if($editable)<x-ui.button variant="secondary" :href="route('rsvp.guest.show', [$invitation->token, 'edit' => 1, 'step' => 1])">{{ __('cheft-rsvp::ui.edit_response') }}</x-ui.button>@endif
                 </div>
@@ -48,24 +56,23 @@
         @endphp
         <ol class="rsvp-steps" aria-label="{{ __('cheft-rsvp::ui.response_steps') }}">
             @foreach(['invitation_step', 'companions_step', 'slot_step'] as $key)
-                <li class="{{ $step > $loop->iteration ? 'is-complete' : '' }}" @if($step === $loop->iteration) aria-current="step" @endif><span class="rsvp-step-number" aria-hidden="true">{{ $loop->iteration }}</span><span class="{{ $step === $loop->iteration ? 'rsvp-step-title' : 'sr-only' }}">{{ __('cheft-rsvp::ui.'.$key) }}</span></li>
+                <li class="{{ $step > $loop->iteration ? 'is-complete' : '' }}" @if($step === $loop->iteration) aria-current="step" @endif><span class="rsvp-step-number" aria-hidden="true">{{ $loop->iteration }}</span><span class="rsvp-step-title">{{ __('cheft-rsvp::ui.'.$key) }}</span></li>
             @endforeach
         </ol>
         <section data-rsvp-step="{{ $step }}">
         @if($step === 1)
-            <p><strong>{{ $invitation->guest->salutationName() }}</strong></p>
+            <p class="rsvp-invitation-greeting"><strong>{{ $invitation->guest->salutationName() }}</strong></p>
             <p class="rsvp-description">{{ filled($invitation->event->description) ? $invitation->event->description : __('cheft-rsvp::ui.default_invitation_text') }}</p>
-            <p>{{ __('cheft-rsvp::ui.continue_hint') }}</p>
-            <div class="ui-form-actions rsvp-card-actions">
-                @include('cheft-rsvp::guest.decline-form')
+            <p class="rsvp-continue-hint">{{ __('cheft-rsvp::ui.continue_hint') }}</p>
+            <div class="ui-form-actions rsvp-card-actions rsvp-response-actions">
                 <x-ui.button :href="$stepUrl(2)">{{ __('cheft-rsvp::ui.continue') }}</x-ui.button>
+                @include('cheft-rsvp::guest.decline-form')
             </div>
         @elseif($step === 2)
             <form method="POST" action="{{ route('rsvp.guest.companions', $invitation->token) }}" class="ui-form-stack" data-rsvp-companion-form data-maximum="{{ $invitation->event->max_companions }}">
                 @csrf
                 <input type="hidden" name="_guest_form" value="{{ $invitation->token }}">
-                <x-ui.switch :inline="true" name="has_companions" :label="__('cheft-rsvp::ui.has_companions')" :checked="$hasCompanions" :disabled="$invitation->event->max_companions === 0" data-guest-switch />
-                <p class="field-hint">{{ __('cheft-rsvp::ui.companion_maximum', ['count'=>$invitation->event->max_companions]) }}</p>
+                <x-ui.switch :inline="true" name="has_companions" :label="__('cheft-rsvp::ui.has_companions').' ('.__('cheft-rsvp::ui.companion_maximum_short', ['count' => $invitation->event->max_companions]).')'" :checked="$hasCompanions" :disabled="$invitation->event->max_companions === 0" data-guest-switch />
                 <div data-guest-rows @if(!$hasCompanions) hidden @endif>
                     @foreach($guestRows ?: [['first_name'=>'','last_name'=>'','phone'=>'']] as $index=>$row)
                         @include('cheft-rsvp::guest.companion-row')
@@ -73,7 +80,7 @@
                 </div>
                 <template data-guest-template>@include('cheft-rsvp::guest.companion-row', ['index'=>'__INDEX__','row'=>[],'hasCompanions'=>false])</template>
                 <noscript><p>{{ __('cheft-rsvp::ui.companion_javascript') }}</p></noscript>
-                <div class="ui-form-actions rsvp-card-actions"><x-ui.button :href="$stepUrl(1)" variant="secondary">{{ __('cheft-rsvp::ui.back') }}</x-ui.button><x-ui.button type="submit">{{ __('cheft-rsvp::ui.continue') }}</x-ui.button></div>
+                <div class="ui-form-actions rsvp-card-actions rsvp-response-actions"><x-ui.button :href="$stepUrl(1)" variant="secondary">{{ __('cheft-rsvp::ui.back') }}</x-ui.button><x-ui.button type="submit">{{ __('cheft-rsvp::ui.continue') }}</x-ui.button></div>
             </form>
         @else
             <p>{{ __('cheft-rsvp::ui.companions') }}: {{ $companions }}</p>
@@ -102,7 +109,7 @@
                         </label>
                     @empty<p>{{ __('cheft-rsvp::ui.no_slots') }}</p>@endforelse
                 </div>
-                <div class="ui-form-actions rsvp-card-actions"><x-ui.button :href="$stepUrl(2)" variant="secondary">{{ __('cheft-rsvp::ui.back') }}</x-ui.button><x-ui.button type="submit" :disabled="$slots->isEmpty()">{{ __('cheft-rsvp::ui.final_submit') }}</x-ui.button></div>
+                <div class="ui-form-actions rsvp-card-actions rsvp-response-actions"><x-ui.button :href="$stepUrl(2)" variant="secondary">{{ __('cheft-rsvp::ui.back') }}</x-ui.button><x-ui.button type="submit" :disabled="$slots->isEmpty()">{{ __('cheft-rsvp::ui.final_submit') }}</x-ui.button></div>
             </form>
         @endif
         </section>
@@ -112,7 +119,8 @@
         @elseif(!$editable && !$canCancel)<p role="status">{{ __('cheft-rsvp::ui.'.($invitation->event->status === 'published' ? 'deadline_passed' : 'event_closed')) }}</p>@endif
     @endif
 @endif
-</x-ui.page>
+</div>
+</section>
 @endsection
 
 @push('scripts')<script src="{{ \App\Support\UiAssets::url('vendor/cheft-rsvp/companions.js') }}" defer></script>@endpush

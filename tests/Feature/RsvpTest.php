@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\Setting;
+use App\Models\SmsChannel;
 use App\Models\User;
 use App\Support\MobileNumber;
+use Hafezalkotob\CheftRsvp\Cheft\CheftSms;
 use Hafezalkotob\CheftRsvp\Contracts\Sms;
 use Hafezalkotob\CheftRsvp\Jobs\SendMessage;
 use Hafezalkotob\CheftRsvp\Models\Challenge;
@@ -20,6 +23,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\Concerns\InteractsWithAccess;
@@ -443,6 +447,36 @@ final class RsvpTest extends TestCase
         $this->assertSame(0, $slot->fresh()->reserved);
     }
 
+    public function test_reception_otp_remains_verifiable_when_provider_submission_is_uncertain(): void
+    {
+        $this->app->instance(Sms::class, new CheftSms);
+        config(['sms.providers.smsir.api_key' => 'reception-fixture']);
+        SmsChannel::create(['name' => 'rsvp_reception_otp', 'enabled' => true, 'provider' => 'smsir',
+            'patterns' => ['smsir' => ['id' => '123456', 'parameters' => ['code' => 'CODE']]]]);
+        $code = null;
+        Http::preventStrayRequests();
+        Http::fake(['api.sms.ir/*' => function ($request) use (&$code) {
+            $code = $request['parameters'][0]['value'];
+
+            return Http::response([], 503);
+        }]);
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->code])
+            ->assertRedirect(route('rsvp.reception.code', $event));
+        $challenge = Challenge::firstOrFail();
+        $this->assertNull($challenge->used_at);
+        $this->assertDatabaseHas('sms_logs', ['channel' => 'rsvp_reception_otp', 'status' => 'uncertain']);
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->code])->assertRedirect(route('rsvp.reception.code', $event));
+        Http::assertSentCount(1);
+        $this->post(route('rsvp.reception.verify', $event), ['challenge' => $challenge->id, 'code' => $code])
+            ->assertRedirect(route('rsvp.reception.guest', [$event, $invitation]));
+        $this->assertNotNull($challenge->fresh()->used_at);
+    }
+
     public function test_reception_flow_does_not_switch_user_and_duplicate_admission_is_blocked(): void
     {
         $event = $this->eventFixture();
@@ -456,42 +490,43 @@ final class RsvpTest extends TestCase
         $staff = $this->staff('rsvp.checkin');
 
         $this->actingAs($staff)
-            ->get(route('rsvp.reception.index'))
+            ->get(route('rsvp.reception.index', $event))
             ->assertOk()
             ->assertHeader(
                 'Permissions-Policy',
                 'camera=(self), microphone=(), geolocation=()'
             );
 
-        $this->get(route('rsvp.reception.guest', $invitation))
+        $this->get(route('rsvp.reception.guest', [$invitation->event_id, $invitation]))
             ->assertForbidden();
 
-        $this->post(route('rsvp.reception.lookup'), [
-            'event_id' => $event->id,
+        $this->post(route('rsvp.reception.lookup', $invitation->event_id), [
             'identifier' => 'CHEFT-RSVP:'.$invitation->card_token,
-        ])->assertRedirect(route('rsvp.reception.code'));
+        ])->assertRedirect(route('rsvp.reception.code', $event));
 
         $challenge = Challenge::firstOrFail();
 
-        $this->get(route('rsvp.reception.code'))
+        $this->get(route('rsvp.reception.code', $event))
             ->assertOk()
-            ->assertDontSee($invitation->guest_name);
+            ->assertDontSee($invitation->guest_name)
+            ->assertSee('rsvp-response-page rsvp-reception-page', false)
+            ->assertDontSee('role="tablist"', false);
 
-        $this->post(route('rsvp.reception.verify'), [
+        $this->post(route('rsvp.reception.verify', $event), [
             'challenge' => $challenge->id,
             'code' => $this->sms[0]['values']['code'],
-        ])->assertRedirect(route('rsvp.reception.guest', $invitation));
+        ])->assertRedirect(route('rsvp.reception.guest', [$invitation->event_id, $invitation]));
 
         $this->assertAuthenticatedAs($staff);
         $this->assertDatabaseCount('rsvp_checkins', 0);
 
-        $this->get(route('rsvp.reception.guest', $invitation))
+        $this->get(route('rsvp.reception.guest', [$invitation->event_id, $invitation]))
             ->assertOk()
             ->assertSee($invitation->guest_name);
 
-        $this->post(route('rsvp.reception.checkin', $invitation), [
+        $this->post(route('rsvp.reception.checkin', [$invitation->event_id, $invitation]), [
             'companions' => 1,
-        ])->assertRedirect(route('rsvp.reception.index'));
+        ])->assertRedirect(route('rsvp.reception.index', $event));
 
         $this->assertSame(
             'on_time',
@@ -500,7 +535,7 @@ final class RsvpTest extends TestCase
 
         $this->assertSame(1, $invitation->fresh()->checkin->companions);
 
-        $this->post(route('rsvp.reception.checkin', $invitation), [
+        $this->post(route('rsvp.reception.checkin', [$invitation->event_id, $invitation]), [
             'companions' => 1,
         ])->assertForbidden();
 
@@ -509,6 +544,69 @@ final class RsvpTest extends TestCase
         $this->expectException(ValidationException::class);
 
         app(Reception::class)->checkin($invitation, 1);
+    }
+
+    public function test_reception_is_event_scoped_through_lookup_otp_and_admission(): void
+    {
+        $event = $this->eventFixture(['title' => 'Selected reception event']);
+        $other = $this->eventFixture(['title' => 'Different reception event']);
+        $slot = $this->slotFixture($event);
+        $i = $this->inviteFixture($event);
+        $foreign = $this->inviteFixture($other);
+        app(Reservations::class)->reserve($i, $slot->id, 0);
+        $this->travelTo($slot->starts_at);
+        $this->actingAs($this->staff('rsvp.checkin'));
+        $this->get(route('rsvp.reception.index', $event))->assertOk()->assertSee($event->title)
+            ->assertDontSee($other->title)->assertDontSee('name="event_id"', false)
+            ->assertSee('rsvp-response-page rsvp-reception-page', false)
+            ->assertSee('rsvp-event-brand-card', false)
+            ->assertDontSee('role="tablist"', false)
+            ->assertSee(route('rsvp.admin.index'), false)
+            ->assertDontSee(route('rsvp.mine'), false)
+            ->assertSee(route('rsvp.reception.lookup', $event), false);
+        $this->get('/reception/rsvp')->assertNotFound();
+        $this->post('/reception/rsvp/lookup', ['event_id' => $event->id, 'identifier' => $i->code])->assertNotFound();
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $foreign->code])->assertSessionHasErrors('rsvp');
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $foreign->code, 'event_id' => $other->id])->assertSessionHasErrors('event_id');
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $i->code])->assertRedirect(route('rsvp.reception.code', $event));
+        $challenge = Challenge::firstOrFail();
+        $code = $this->sms[0]['values']['code'];
+        $this->get(route('rsvp.reception.code', $other))->assertRedirect(route('rsvp.reception.index', $other));
+        $this->post(route('rsvp.reception.verify', $other), ['challenge' => $challenge->id, 'code' => $code])->assertNotFound();
+        $this->assertNull($challenge->fresh()->used_at);
+        $this->assertSame(0, (int) $challenge->fresh()->attempts);
+        $this->post(route('rsvp.reception.verify', $event), ['challenge' => $challenge->id, 'code' => $code])->assertRedirect(route('rsvp.reception.guest', [$event, $i]));
+        $this->get(route('rsvp.reception.guest', [$other, $i]))->assertNotFound();
+        $this->post(route('rsvp.reception.checkin', [$other, $i]), ['companions' => 0])->assertNotFound();
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+        $this->get(route('rsvp.reception.guest', [$event, $i]))->assertOk()->assertDontSee('name="exception"', false)
+            ->assertSee('rsvp-response-page rsvp-reception-page', false)
+            ->assertDontSee('role="tablist"', false)
+            ->assertSee(route('rsvp.reception.index', $event), false);
+        $this->post(route('rsvp.reception.checkin', [$event, $i]), ['companions' => 0])->assertRedirect(route('rsvp.reception.index', $event));
+    }
+
+    public function test_reception_only_staff_enter_from_their_published_events(): void
+    {
+        $staff = $this->staff('rsvp.checkin');
+        $event = $this->eventFixture(['title' => 'Allowed desk']);
+        $event->operators()->attach($staff->id);
+        $other = $this->eventFixture(['title' => 'Private desk']);
+        $other->operators()->attach($this->makeUser()->id);
+        $draft = $this->eventFixture(['title' => 'Draft desk', 'status' => 'draft']);
+        $this->actingAs($staff)->get(route('rsvp.admin.index'))->assertOk()
+            ->assertSee($event->title)->assertDontSee($other->title)->assertDontSee($draft->title)
+            ->assertSee(route('rsvp.reception.index', $event), false)->assertDontSee('/reception/rsvp', false);
+        $this->get(route('rsvp.reception.index', $other))->assertForbidden();
+        $this->post(route('rsvp.reception.lookup', $other), ['identifier' => '09121000001'])->assertForbidden();
+        $this->get(route('rsvp.reception.index', $draft))->assertForbidden();
+        $event->update(['status' => 'closed']);
+        $this->get(route('rsvp.reception.index', $event))->assertForbidden();
+        $this->assertCount(0, $this->sms);
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+        $this->actingAs($this->makeUser(Role::SUPER_ADMIN));
+        $this->get(route('rsvp.admin.event.guests', $other))->assertOk()->assertSee(route('rsvp.reception.index', $other), false);
     }
 
     public function test_reception_permission_alone_cannot_override_or_change_settings(): void
@@ -521,48 +619,285 @@ final class RsvpTest extends TestCase
         $invitation = $this->inviteFixture($this->eventFixture());
 
         $this->actingAs($staff)
-            ->post(route('rsvp.reception.lookup'), [
-                'event_id' => $invitation->event_id,
+            ->post(route('rsvp.reception.lookup', $invitation->event_id), [
                 'identifier' => $invitation->mobile,
                 'bypass' => 1,
                 'reason' => 'Manual verification',
             ])
-            ->assertForbidden();
+            ->assertSessionHasErrors(['bypass', 'reason']);
 
         $this->put(route('rsvp.settings.update'), [
             'roles' => [$staff->role_id],
         ])->assertForbidden();
     }
 
-    public function test_supervisor_bypass_and_outside_slot_admission_are_audited(): void
+    public function test_reception_lookup_errors_return_to_the_event_form_and_use_its_error_bag(): void
+    {
+        $event = $this->eventFixture();
+        $this->actingAs($this->staff('rsvp.checkin'));
+        $this->from(route('rsvp.admin.index'))->post(route('rsvp.reception.lookup', $event), [
+            'identifier' => '09129999999', '_error_bag' => 'hiddenErrors',
+        ])->assertRedirect(route('rsvp.reception.index', $event))
+            ->assertSessionHasErrors(['rsvp' => __('cheft-rsvp::ui.guest_unavailable')]);
+        $this->withCookie(config('session.cookie'), session()->getId())
+            ->get(route('rsvp.reception.index', $event))->assertOk()->assertSee(__('cheft-rsvp::ui.guest_unavailable'));
+        $this->postJson(route('rsvp.reception.lookup', $event), ['identifier' => '09129999999'])
+            ->assertUnprocessable()->assertJsonValidationErrors('rsvp');
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+    }
+
+    public function test_reception_window_switch_can_be_saved_and_rendered_in_settings(): void
+    {
+        $admin = $this->makeUser(Role::SUPER_ADMIN);
+        $staff = $this->staff('rsvp.checkin', 'users.view');
+        $this->assertFalse(app(Reception::class)->enforcesWindow());
+        $this->actingAs($admin)->get(route('panel.settings.index', ['tab' => 'rsvp']))
+            ->assertOk()->assertSee('id="enforce-reception-window"', false);
+        foreach (['1', '0'] as $value) {
+            $this->put(route('rsvp.settings.update'), ['roles' => [$staff->role_id], 'enforce_reception_window' => $value])
+                ->assertSessionHasNoErrors();
+            $this->assertSame($value === '1', app(Reception::class)->enforcesWindow());
+            $this->assertDatabaseHas('settings', ['group' => 'rsvp', 'key' => 'enforce_reception_window', 'value' => $value]);
+            $page = $this->get(route('panel.settings.index', ['tab' => 'rsvp']))->assertOk()->getContent();
+            preg_match('/<input[^>]*id="enforce-reception-window"[^>]*>/s', $page, $matches);
+            $this->assertNotEmpty($matches);
+            $this->assertSame($value === '1', str_contains($matches[0], 'checked'));
+        }
+        $this->assertTrue($staff->fresh()->hasPermission('rsvp.checkin'));
+        $this->assertTrue($staff->fresh()->hasPermission('users.view'));
+        $this->put(route('rsvp.settings.update'), ['enforce_reception_window' => 'invalid'])
+            ->assertSessionHasErrors('enforce_reception_window');
+        $this->assertFalse(app(Reception::class)->enforcesWindow());
+        $this->actingAs($staff)->put(route('rsvp.settings.update'), ['enforce_reception_window' => 1])->assertForbidden();
+        $this->assertFalse(app(Reception::class)->enforcesWindow());
+    }
+
+    public function test_disabled_window_allows_early_and_late_bookings_through_otp_and_admission(): void
+    {
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $first = $this->inviteFixture($event);
+        $second = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($first, $slot->id, 0);
+        app(Reservations::class)->reserve($second, $slot->id, 0);
+        $this->assertFalse(app(Reception::class)->enforcesWindow());
+        $this->actingAs($this->staff('rsvp.checkin'));
+        foreach ([[$first, $slot->starts_at->subHours(2), 'early'], [$second, $slot->ends_at->addHours(2), 'late']] as [$invitation, $at, $timing]) {
+            $this->travelTo($at);
+            $this->get(route('rsvp.reception.guest', [$event, $invitation]))->assertForbidden();
+            $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->code])
+                ->assertRedirect(route('rsvp.reception.code', $event));
+            $challenge = Challenge::where('invitation_id', $invitation->id)->firstOrFail();
+            $this->post(route('rsvp.reception.verify', $event), [
+                'challenge' => $challenge->id, 'code' => $this->sms[array_key_last($this->sms)]['values']['code'],
+            ])->assertRedirect(route('rsvp.reception.guest', [$event, $invitation]));
+            $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 0])
+                ->assertRedirect(route('rsvp.reception.index', $event));
+            $checkin = $invitation->fresh()->checkin;
+            $this->assertSame($timing, $checkin->timing);
+            $this->assertFalse($checkin->exception);
+            $this->assertNull($checkin->reason);
+            $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 0])->assertForbidden();
+        }
+        $this->assertDatabaseCount('rsvp_checkins', 2);
+    }
+
+    public function test_declined_and_slotless_guests_require_reasoned_review_and_cannot_use_normal_admission(): void
+    {
+        $event = $this->eventFixture();
+        $invitation = $this->inviteFixture($event);
+        $staff = $this->staff('rsvp.checkin', 'rsvp.override');
+        $this->actingAs($staff);
+        foreach (['declined', 'confirmed'] as $response) {
+            $invitation->update(['response' => $response, 'slot_id' => null]);
+            $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->code])
+                ->assertRedirect(route('rsvp.reception.exception', $event));
+            $this->withSession(['rsvp.reception.'.$invitation->id => [
+                'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+            ]])->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 0])
+                ->assertSessionHasErrors(['rsvp' => __('cheft-rsvp::ui.reception_reservation_required')]);
+        }
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+        $this->assertCount(0, $this->sms);
+    }
+
+    public function test_outside_window_lookup_opens_reasoned_review_without_sending_an_otp(): void
+    {
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_window'], ['value' => '1']);
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        foreach ([['rsvp.checkin'], ['rsvp.checkin', 'rsvp.override']] as $permissions) {
+            $this->actingAs($this->staff(...$permissions));
+            foreach ([$slot->starts_at->subMinutes($event->early_minutes + 1), $slot->ends_at->addMinutes($event->late_minutes + 1)] as $at) {
+                $this->travelTo($at);
+                $this->from(route('rsvp.admin.index'))->post(route('rsvp.reception.lookup', $event), [
+                    'identifier' => $invitation->code,
+                ])->assertRedirect(route('rsvp.reception.exception', $event));
+            }
+        }
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+        $this->assertCount(0, $this->sms);
+    }
+
+    public function test_invalid_reception_otp_returns_to_the_code_form(): void
+    {
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->travelTo($slot->starts_at);
+        $this->actingAs($this->staff('rsvp.checkin', 'rsvp.override'));
+        $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->mobile])
+            ->assertRedirect(route('rsvp.reception.code', $event));
+        $challenge = Challenge::firstOrFail();
+        $wrong = $this->sms[0]['values']['code'] === '123456' ? '654321' : '123456';
+        $this->from(route('rsvp.admin.index'))->post(route('rsvp.reception.verify', $event), [
+            'challenge' => $challenge->id, 'code' => $wrong,
+        ])->assertRedirect(route('rsvp.reception.code', $event))->assertSessionHasErrors('rsvp');
+        $this->assertNull($challenge->fresh()->used_at);
+    }
+
+    public function test_normal_checkin_after_window_expiry_rejects_without_a_supervisor_prompt(): void
+    {
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_window'], ['value' => '1']);
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->travelTo($slot->ends_at->addMinutes($event->late_minutes + 1));
+        $staff = $this->staff('rsvp.checkin', 'rsvp.override');
+        $this->actingAs($staff)->withSession(['rsvp.reception.'.$invitation->id => [
+            'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+        ]])->from(route('rsvp.admin.index'))->post(route('rsvp.reception.checkin', [$event, $invitation]), [
+            'companions' => 0,
+        ])->assertRedirect(route('rsvp.reception.index', $event))
+            ->assertSessionHasErrors(['rsvp' => __('cheft-rsvp::ui.reception_window')]);
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+    }
+
+    public function test_companion_limit_switch_is_independent_and_can_be_saved_in_settings(): void
+    {
+        $admin = $this->makeUser(Role::SUPER_ADMIN);
+        $staff = $this->staff('rsvp.checkin', 'users.view');
+        $this->assertTrue(app(Reception::class)->enforcesCompanionLimit());
+        $this->actingAs($admin);
+        foreach (['0', '1'] as $value) {
+            $this->put(route('rsvp.settings.update'), ['roles' => [$staff->role_id],
+                'enforce_reception_companion_limit' => $value, 'enforce_reception_window' => '1',
+            ])->assertSessionHasNoErrors();
+            $this->assertSame($value === '1', app(Reception::class)->enforcesCompanionLimit());
+            $this->assertTrue(app(Reception::class)->enforcesWindow());
+            $page = $this->get(route('panel.settings.index', ['tab' => 'rsvp']))->assertOk()->getContent();
+            preg_match('/<input[^>]*id="enforce-reception-companion-limit"[^>]*>/s', $page, $matches);
+            $this->assertNotEmpty($matches);
+            $this->assertSame($value === '1', str_contains($matches[0], 'checked'));
+        }
+        $this->put(route('rsvp.settings.update'), ['roles' => [$staff->role_id]])->assertSessionHasNoErrors();
+        $this->assertTrue(app(Reception::class)->enforcesCompanionLimit());
+        $this->put(route('rsvp.settings.update'), ['enforce_reception_companion_limit' => 'invalid', 'enforce_reception_window' => '0'])
+            ->assertSessionHasErrors('enforce_reception_companion_limit');
+        $this->assertTrue(app(Reception::class)->enforcesCompanionLimit());
+        $this->assertTrue(app(Reception::class)->enforcesWindow());
+        $this->actingAs($staff)->put(route('rsvp.settings.update'), ['enforce_reception_companion_limit' => '0'])->assertForbidden();
+        $this->assertTrue($staff->fresh()->hasPermission('users.view'));
+        $this->assertTrue(app(Reception::class)->enforcesCompanionLimit());
+    }
+
+    public function test_disabled_companion_limit_accepts_two_actual_companions_for_a_booking_of_one(): void
+    {
+        $event = $this->eventFixture(['max_companions' => 1]);
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 1);
+        $this->travelTo($slot->starts_at);
+        $staff = $this->staff('rsvp.checkin');
+        $this->actingAs($staff)->get(route('rsvp.reception.guest', [$event, $invitation]))->assertForbidden();
+        $this->withSession(['rsvp.reception.'.$invitation->id => [
+            'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+        ]]);
+        $page = $this->get(route('rsvp.reception.guest', [$event, $invitation]))->assertOk()->getContent();
+        preg_match('/<input[^>]*id="companions"[^>]*>/s', $page, $matches);
+        $this->assertStringContainsString('max="1"', $matches[0]);
+        $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 2])
+            ->assertSessionHasErrors(['rsvp' => __('cheft-rsvp::ui.companions_limit')]);
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_companion_limit'], ['value' => '0']);
+        $page = $this->get(route('rsvp.reception.guest', [$event, $invitation]))->assertOk()->getContent();
+        preg_match('/<input[^>]*id="companions"[^>]*>/s', $page, $matches);
+        $this->assertStringContainsString('max="20"', $matches[0]);
+        // An operator may have loaded the form before an administrator turns the limit back on.
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_companion_limit'], ['value' => '1']);
+        $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 2])->assertSessionHasErrors('rsvp');
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_companion_limit'], ['value' => '0']);
+        $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 2])
+            ->assertRedirect(route('rsvp.reception.index', $event));
+        $checkin = $invitation->fresh()->checkin;
+        $this->assertSame(2, $checkin->companions);
+        $this->assertFalse($checkin->exception);
+        $this->assertNull($checkin->reason);
+        $this->assertSame(1, $invitation->fresh()->companions);
+        $this->assertSame(2, $slot->fresh()->reserved);
+        $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 2])->assertForbidden();
+        $this->assertDatabaseCount('rsvp_checkins', 1);
+    }
+
+    public function test_disabled_companion_limit_keeps_nonnegative_integer_and_twenty_person_bound(): void
+    {
+        Setting::updateOrCreate(['group' => 'rsvp', 'key' => 'enforce_reception_companion_limit'], ['value' => '0']);
+        $event = $this->eventFixture(['max_companions' => 1]);
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 1);
+        $this->travelTo($slot->starts_at);
+        $staff = $this->staff('rsvp.checkin');
+        $this->actingAs($staff)->withSession(['rsvp.reception.'.$invitation->id => [
+            'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+        ]]);
+        foreach ([-1, 21, '2.5'] as $count) {
+            $this->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => $count])
+                ->assertSessionHasErrors('companions');
+        }
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+    }
+
+    public function test_extra_companions_do_not_request_a_supervisor_exception(): void
+    {
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->travelTo($slot->starts_at);
+        $staff = $this->staff('rsvp.checkin', 'rsvp.override');
+        $this->actingAs($staff)->withSession(['rsvp.reception.'.$invitation->id => [
+            'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+        ]])->post(route('rsvp.reception.checkin', [$event, $invitation]), ['companions' => 1])
+            ->assertRedirect(route('rsvp.reception.index', $event))
+            ->assertSessionHasErrors(['rsvp' => __('cheft-rsvp::ui.companions_limit')]);
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+    }
+
+    public function test_supervisor_exception_endpoints_are_disabled(): void
     {
         $staff = $this->staff('rsvp.checkin', 'rsvp.override');
-        $invitation = $this->inviteFixture($this->eventFixture());
-
-        $this->actingAs($staff)
-            ->post(route('rsvp.reception.lookup'), [
-                'event_id' => $invitation->event_id,
-                'identifier' => $invitation->mobile,
-                'bypass' => 1,
-                'reason' => 'Verified by supervisor',
-            ])
-            ->assertRedirect();
-
-        $this->post(route('rsvp.reception.checkin', $invitation), [
-            'companions' => 0,
-            'exception' => 1,
-            'reason' => 'Invited guest without reservation',
-        ])->assertRedirect();
-
-        $this->assertSame(
-            'unreserved',
-            $invitation->fresh()->checkin->timing
-        );
-
-        $this->assertDatabaseHas('rsvp_audits', [
-            'invitation_id' => $invitation->id,
-            'action' => 'otp_bypassed',
-        ]);
+        $event = $this->eventFixture();
+        $invitation = $this->inviteFixture($event);
+        $this->actingAs($staff)->get(route('rsvp.reception.index', $event))->assertOk()
+            ->assertDontSee('name="bypass"', false)->assertDontSee('name="reason"', false);
+        $this->post(route('rsvp.reception.lookup', $event), [
+            'identifier' => $invitation->mobile, 'bypass' => 1, 'reason' => 'Verified by supervisor',
+        ])->assertSessionHasErrors(['bypass', 'reason']);
+        $this->assertDatabaseCount('rsvp_challenges', 0);
+        $this->withSession(['rsvp.reception.'.$invitation->id => [
+            'expires' => now()->addMinutes(5)->timestamp, 'mobile' => $invitation->mobile, 'actor' => $staff->id,
+        ]])->get(route('rsvp.reception.guest', [$event, $invitation]))->assertOk()->assertDontSee('name="exception"', false);
+        $this->post(route('rsvp.reception.checkin', [$event, $invitation]), [
+            'companions' => 0, 'exception' => 1, 'reason' => 'Manual admission',
+        ])->assertSessionHasErrors(['exception', 'reason']);
+        $this->assertDatabaseCount('rsvp_checkins', 0);
+        $this->assertDatabaseMissing('rsvp_audits', ['action' => 'otp_bypassed']);
     }
 
     public function test_deleted_restricted_or_changed_mobile_guest_cannot_book(): void
@@ -746,7 +1081,7 @@ final class RsvpTest extends TestCase
 
         $message = Message::create([
             'invitation_id' => $invitation->id,
-            'kind' => 'invitation',
+            'kind' => 'notice_invitation',
         ]);
 
         $job = new SendMessage($message->id);
@@ -815,22 +1150,16 @@ final class RsvpTest extends TestCase
 
     public function test_reception_grants_do_not_transfer_between_staff(): void
     {
-        $a = $this->staff('rsvp.checkin', 'rsvp.override');
+        $a = $this->staff('rsvp.checkin');
         $b = $this->staff('rsvp.checkin');
-        $invitation = $this->inviteFixture($this->eventFixture());
-
-        $this->actingAs($a)
-            ->post(route('rsvp.reception.lookup'), [
-                'event_id' => $invitation->event_id,
-                'identifier' => $invitation->mobile,
-                'bypass' => 1,
-                'reason' => 'Checked ID manually',
-            ])
-            ->assertRedirect();
-
-        $this->actingAs($b)
-            ->get(route('rsvp.reception.guest', $invitation))
-            ->assertForbidden();
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->travelTo($slot->starts_at);
+        $this->actingAs($a)->post(route('rsvp.reception.lookup', $event), ['identifier' => $invitation->code])->assertRedirect();
+        $this->post(route('rsvp.reception.verify', $event), ['challenge' => Challenge::firstOrFail()->id, 'code' => $this->sms[0]['values']['code']])->assertRedirect();
+        $this->actingAs($b)->get(route('rsvp.reception.guest', [$event, $invitation]))->assertForbidden();
     }
 
     public function test_failed_sms_job_is_recorded_without_losing_invitation(): void
@@ -839,7 +1168,7 @@ final class RsvpTest extends TestCase
 
         $message = Message::create([
             'invitation_id' => $invitation->id,
-            'kind' => 'invitation',
+            'kind' => 'notice_invitation',
         ]);
 
         $sms = new class implements Sms
@@ -900,6 +1229,7 @@ final class RsvpTest extends TestCase
 
     public function test_non_scan_routes_never_enable_camera(): void
     {
+        $event = $this->eventFixture();
         $admin = $this->makeUser(Role::SUPER_ADMIN);
 
         $this->actingAs($admin)
@@ -911,7 +1241,7 @@ final class RsvpTest extends TestCase
             ->assertHeader('Referrer-Policy', 'no-referrer');
 
         $this->actingAs($this->makeUser())
-            ->get(route('rsvp.reception.index'))
+            ->get(route('rsvp.reception.index', $event))
             ->assertForbidden()
             ->assertHeader(
                 'Permissions-Policy',
@@ -921,24 +1251,21 @@ final class RsvpTest extends TestCase
 
     public function test_phone_with_country_code_and_pass_code_resolve_to_same_guest(): void
     {
-        $staff = $this->staff('rsvp.checkin', 'rsvp.override');
-        $invitation = $this->inviteFixture($this->eventFixture());
-
+        $staff = $this->staff('rsvp.checkin');
+        $event = $this->eventFixture();
+        $slot = $this->slotFixture($event);
+        $invitation = $this->inviteFixture($event);
+        app(Reservations::class)->reserve($invitation, $slot->id, 0);
+        $this->travelTo($slot->starts_at);
         $this->actingAs($staff);
-
-        foreach ([
-            ltrim($invitation->mobile, '+'),
-            $invitation->code,
-        ] as $identifier) {
-            $this->post(route('rsvp.reception.lookup'), [
-                'event_id' => $invitation->event_id,
-                'identifier' => $identifier,
-                'bypass' => 1,
-                'reason' => 'Verified identity at desk',
-            ])->assertRedirect(
-                route('rsvp.reception.guest', $invitation)
-            );
+        foreach ([ltrim($invitation->mobile, '+'), $invitation->code] as $identifier) {
+            $this->post(route('rsvp.reception.lookup', $event), ['identifier' => $identifier])
+                ->assertRedirect(route('rsvp.reception.code', $event));
+            $this->assertSame($invitation->id, (int) Challenge::latest('created_at')->firstOrFail()->invitation_id);
+            $this->travel(61)->seconds();
         }
+        $this->assertDatabaseCount('rsvp_challenges', 1);
+        $this->assertCount(1, $this->sms);
     }
 
     public function test_invitations_are_a_private_tab_in_the_current_profile(): void
@@ -1083,6 +1410,28 @@ final class RsvpTest extends TestCase
             ->assertDontSee('data-dashboard-slot="primary"', false);
     }
 
+    public function test_response_page_uses_brand_cover_without_extra_event_content(): void
+    {
+        Storage::fake('public');
+        $event = $this->eventFixture(['response_deadline' => now()->addDay(), 'venue' => 'A very long venue address']);
+        $invitation = $this->inviteFixture($event);
+        $url = route('rsvp.guest.show', $invitation->token);
+
+        $this->actingAs($invitation->guest)->get($url)->assertOk()
+            ->assertDontSee('class="rsvp-event-cover"', false)
+            ->assertSee('aria-current="step"', false)
+            ->assertDontSee('class="rsvp-event-overview"', false)
+            ->assertDontSee('class="ui-page-header"', false)
+            ->assertDontSee('class="ui-page-title"', false)
+            ->assertSee($event->venue)
+            ->assertSeeInOrder([__('cheft-rsvp::ui.invitation_step'), __('cheft-rsvp::ui.companions_step'), __('cheft-rsvp::ui.slot_step')]);
+
+        Storage::disk('public')->put('branding/abcdef123456.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+        Setting::updateOrCreate(['group' => 'general', 'key' => 'brand_login_background_path'], ['value' => 'branding/abcdef123456.svg']);
+        $this->get($url)->assertOk()->assertSee('class="rsvp-event-cover"', false)
+            ->assertSee('/storage/branding/abcdef123456.svg', false);
+    }
+
     public function test_response_wizard_keeps_draft_steps_read_only_and_then_shows_summary(): void
     {
         $event = $this->eventFixture(['description' => 'A personal event invitation']);
@@ -1212,7 +1561,7 @@ final class RsvpTest extends TestCase
         $this->get($url)->assertOk()->assertDontSee($text);
         $this->assertSame($text, $owner->fresh()->salutationName());
         $this->actingAs($owner)->get($url)->assertOk()
-            ->assertSee('<p><strong>'.$text.'</strong></p>', false)
+            ->assertSee('<p class="rsvp-invitation-greeting"><strong>'.$text.'</strong></p>', false)
             ->assertSee('href="'.route('rsvp.mine').'"', false)
             ->assertSee('rsvp-invitations-back-label', false)
             ->assertSee(__('cheft-rsvp::ui.back_to_invitations'));
@@ -1227,7 +1576,11 @@ final class RsvpTest extends TestCase
         app(Reservations::class)->reserve($invitation, $slot->id, 1);
         $html = $this->actingAs($owner)->get(route('rsvp.guest.show', $invitation->token))->assertOk()
             ->assertSee('کارت حضور در Sample Auction')->assertSee('جناب آقای نیما موسوی و همراهان')
-            ->assertSee(MobileNumber::display($invitation->mobile))->assertDontSee(__('cheft-rsvp::ui.confirmed'))->getContent();
+            ->assertSee(MobileNumber::display($invitation->mobile))->assertDontSee(__('cheft-rsvp::ui.confirmed'))
+            ->assertSee('class="rsvp-ticket-scan"', false)
+            ->assertSee(__('cheft-rsvp::ui.ticket_code_label'))
+            ->assertSee(__('cheft-rsvp::ui.ticket_scan_hint'))
+            ->getContent();
         $document = new \DOMDocument;
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
         $xpath = new \DOMXPath($document);

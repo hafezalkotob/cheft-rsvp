@@ -37,6 +37,11 @@ final class Reservations
             if ($guests !== null && count($guests) !== $companions) {
                 self::fail('companion_details_required');
             }
+            $sameGuests = $guests === null || $i->guests()->get()->map->only(['first_name', 'last_name', 'phone'])->values()->all() === array_values($guests);
+            if ($i->response === 'confirmed' && (int) $i->slot_id === $slotId && $i->companions === $companions && $sameGuests) {
+                return $i->fresh(['event', 'slot']);
+            }
+            app(Notifications::class)->invalidate($i);
             $old = ['slot_id' => $i->slot_id, 'companions' => $i->companions, 'response' => $i->response];
             $credit = $i->response === 'confirmed' && $i->slot_id === $slot->id ? 1 + $i->companions : 0;
             $seats = 1 + $companions;
@@ -47,7 +52,7 @@ final class Reservations
                 Slot::query()->whereKey($i->slot_id)->decrement('reserved', 1 + $i->companions);
             }
             Slot::query()->whereKey($slot->id)->increment('reserved', $seats, ['has_booking_history' => true]);
-            $i->update(['response' => 'confirmed', 'slot_id' => $slot->id, 'companions' => $companions, 'confirmed_at' => now()]);
+            $i->update(['response' => 'confirmed', 'slot_id' => $slot->id, 'companions' => $companions, 'confirmed_at' => now(), 'reservation_revision' => $i->reservation_revision + 1]);
             if ($guests !== null) {
                 $i->guests()->delete();
                 foreach ($guests as $position => $guest) {
@@ -55,7 +60,8 @@ final class Reservations
                 }
             }
             $this->audit($i, 'reserved', ['previous' => $old, 'slot_id' => $slot->id, 'companions' => $companions]);
-            app(Messages::class)->queue($i, 'confirmation');
+            app(Messages::class)->schedule($i, 'confirmation', now(), 'reservation:'.$i->id.':'.$i->reservation_revision, ['reservation_revision' => $i->reservation_revision]);
+            app(Notifications::class)->plan($i);
 
             return $i->fresh(['event', 'slot']);
         }, 3);
@@ -71,9 +77,13 @@ final class Reservations
             if ($i->response === 'confirmed' && $i->slot_id) {
                 Slot::query()->whereKey($i->slot_id)->decrement('reserved', 1 + $i->companions);
             }
-            $i->update(['response' => $decline ? 'declined' : 'cancelled', 'slot_id' => null, 'companions' => 0]);
+            app(Notifications::class)->invalidate($i);
+            $i->update(['response' => $decline ? 'declined' : 'cancelled', 'slot_id' => null, 'companions' => 0, 'reservation_revision' => $i->reservation_revision + 1]);
             $i->guests()->delete();
             $this->audit($i, $decline ? 'declined' : 'cancelled', ['previous' => $old]);
+            if (app(Notifications::class)->enabled('reservation_cancelled')) {
+                app(Messages::class)->schedule($i, 'reservation_cancelled', now(), 'cancel:'.$i->id.':'.$i->reservation_revision, ['reservation_revision' => $i->reservation_revision]);
+            }
         }, 3);
     }
 
@@ -82,7 +92,9 @@ final class Reservations
         if (! $i->eligible()) {
             self::fail('guest_unavailable');
         }
-        if (! $cancelling && ! app(EventAudience::class)->mayReserve($i, $event)) self::fail('event_level_mismatch');
+        if (! $cancelling && ! app(EventAudience::class)->mayReserve($i, $event)) {
+            self::fail('event_level_mismatch');
+        }
         if ($event->status !== 'published') {
             self::fail('event_closed');
         }

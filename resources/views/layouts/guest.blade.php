@@ -22,7 +22,7 @@
     @stack('styles')
 </head>
 
-<body class="rsvp-guest-page">
+<body class="rsvp-guest-page @yield('guest-page-class')">
     <main class="rsvp rsvp-guest">
         @include('cheft-rsvp::guest.event-header')
 

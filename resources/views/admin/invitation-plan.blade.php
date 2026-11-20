@@ -3,6 +3,9 @@
 @section('rsvp-content')
 <x-ui.page :title="__('cheft-rsvp::ui.invitation_settings')" :description="$event->title">
 <x-slot:actions>
+    @if($event->status === 'published')
+        <x-ui.button variant="secondary" :href="route('rsvp.event.show', $event)">{{ __('cheft-rsvp::ui.event_page') }}</x-ui.button>
+    @endif
     @can('rsvp.invite')
         <x-ui.button variant="secondary" :href="route('rsvp.admin.event.guests', $event)">{{ __('cheft-rsvp::ui.guest_list') }}</x-ui.button>
     @endcan
@@ -10,6 +13,19 @@
 <form method="POST" action="{{ route('rsvp.admin.invitation.plan.save',$event) }}" class="ui-form-stack">
 @csrf @method('PUT')
 <x-ui.edit-errors />
+<div class="ui-form-grid">
+    <x-ui.select name="invitation_mode" :label="__('cheft-rsvp::ui.invitation_mode')">
+        @foreach(['manual', 'automatic'] as $mode)
+            <option value="{{ $mode }}" @selected(old('invitation_mode', $event->invitation_mode) === $mode)>{{ __('cheft-rsvp::ui.mode_'.$mode) }}</option>
+        @endforeach
+    </x-ui.select>
+    <div class="ui-form-actions">
+        <x-ui.button :href="route('rsvp.admin.operators.index', $event)" variant="secondary">{{ __('cheft-rsvp::ui.reception_people') }}</x-ui.button>
+    </div>
+</div>
+<p class="field-hint">{{ __('cheft-rsvp::ui.automatic_hint') }}</p>
+<x-ui.switch :inline="true" name="catalog_private" :label="__('cheft-rsvp::ui.catalog_private')" :checked="old('catalog_private', $event->catalog_private)" />
+
 <x-ui.switch :inline="true" name="restrict_club_levels" :label="__('cheft-rsvp::ui.restrict_club_levels')" :checked="old('restrict_club_levels',$event->restrict_club_levels)" />
 <fieldset class="ui-form-section"><legend>{{ __('cheft-rsvp::ui.default_invitation_method') }}</legend>
 <div class="ui-form-toolbar">

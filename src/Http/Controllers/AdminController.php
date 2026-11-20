@@ -6,14 +6,21 @@ use App\Models\ClubLevel;
 use App\Models\User as GuestAccount;
 use App\Services\Community\CommunityFeatures;
 use Carbon\CarbonImmutable;
-use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Database\Eloquent\Builder;
 use Hafezalkotob\CheftDispatch\Models\Shipment;
 use Hafezalkotob\CheftRsvp\Models\Event;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
+use Hafezalkotob\CheftRsvp\Models\ReceptionEntry;
 use Hafezalkotob\CheftRsvp\Models\Slot;
+use Hafezalkotob\CheftRsvp\Services\EventAudience;
+use Hafezalkotob\CheftRsvp\Services\EventChanges;
+use Hafezalkotob\CheftRsvp\Services\GuestDirectory;
+use Hafezalkotob\CheftRsvp\Services\GuestExcelExport;
+use Hafezalkotob\CheftRsvp\Services\GuestInvitations;
 use Hafezalkotob\CheftRsvp\Services\InvitationMethods;
+use Hafezalkotob\CheftRsvp\Services\OperatorAccess;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,11 +40,13 @@ final class AdminController
 
     public function index(): View
     {
-        return view('cheft-rsvp::admin.events', [
-            'events' => Event::withCount('invitations')
-                ->latest()
-                ->paginate(20),
-        ]);
+        $events = Event::withCount('invitations');
+        if (! auth()->user()->can('rsvp.manage') && ! auth()->user()->can('rsvp.workspace')) {
+            $events->where('status', 'published');
+            app(OperatorAccess::class)->filter($events, auth()->user());
+        }
+
+        return view('cheft-rsvp::admin.events', ['events' => $events->latest()->paginate(20)]);
     }
 
     public function create(): View
@@ -71,7 +80,7 @@ final class AdminController
             'timezone' => 'required|timezone',
             'status' => [
                 'required',
-                Rule::in(['draft', 'published', 'closed']),
+                Rule::in(['draft', 'published', 'closed', 'cancelled']),
             ],
             'max_companions' => 'required|integer|min:0|max:20',
             'early_minutes' => 'required|integer|min:0|max:240',
@@ -91,7 +100,10 @@ final class AdminController
 
         $event = DB::transaction(function () use ($event, $data) {
             if (! $event) {
-                return Event::create($data);
+                $created = Event::create($data + ['reception_team_managed' => true]);
+                app(EventChanges::class)->audit($created, 'event_created', $data);
+
+                return $created;
             }
 
             $e = Event::query()
@@ -107,7 +119,11 @@ final class AdminController
                 Reservations::fail('limit_below_reserved');
             }
 
+            $previous = $e->only(array_keys($data));
             $e->update($data);
+            if ($e->wasChanged()) {
+                app(EventChanges::class)->changed($e, $previous);
+            }
 
             return $e;
         });
@@ -142,6 +158,7 @@ final class AdminController
             'starts_at' => 'required|date_format:Y-m-d\TH:i',
             'ends_at' => 'required|date_format:Y-m-d\TH:i|after:starts_at',
             'capacity' => 'required|integer|min:1|max:1000000',
+            'notify_affected' => 'sometimes|accepted',
             'enabled' => 'sometimes|boolean',
             'is_vip' => 'sometimes|boolean',
             'club_level_id' => 'prohibited',
@@ -162,9 +179,10 @@ final class AdminController
         $d['enabled'] = $r->boolean('enabled');
         $ids = array_map('intval', $d['club_level_ids'] ?? []);
         sort($ids);
-        unset($d['club_level_ids']);
+        $notify = $r->boolean('notify_affected');
+        unset($d['club_level_ids'], $d['notify_affected']);
 
-        DB::transaction(function () use ($event, $slot, $d, $ids) {
+        DB::transaction(function () use ($event, $slot, $d, $ids, $notify) {
             Event::query()
                 ->lockForUpdate()
                 ->findOrFail($event->id);
@@ -179,11 +197,10 @@ final class AdminController
                 }
 
                 if (
-                    ($s->has_booking_history || $s->reserved || $s->invitations()->exists() || $s->checkins()->exists())
+                    ($s->has_booking_history || $s->reserved || $s->invitations()->exists() || $s->checkins()->exists() || ReceptionEntry::where('slot_id', $s->id)->exists())
                     && (
                         $s->audienceIds() !== $ids
-                        || ! $s->starts_at->equalTo($d['starts_at'])
-                        || ! $s->ends_at->equalTo($d['ends_at'])
+                        || (! $notify && (! $s->starts_at->equalTo($d['starts_at']) || ! $s->ends_at->equalTo($d['ends_at'])))
                     )
                 ) {
                     Reservations::fail('slot_has_reservations');
@@ -216,12 +233,19 @@ final class AdminController
                 Reservations::fail('slot_overlap');
             }
 
+            $oldSlot = $slot ? $s->only(['id', 'starts_at', 'ends_at', 'enabled', 'capacity', 'is_vip']) + ['levels' => $previousIds] : [];
             if ($slot) {
                 $s->update($d);
             } else {
                 $s = $event->slots()->create($d);
             }
             $s->clubLevels()->sync($ids);
+            $currentEvent = $event->fresh();
+            if ($slot && $s->wasChanged(['starts_at', 'ends_at', 'enabled'])) {
+                app(EventChanges::class)->changed($currentEvent, $oldSlot, $s);
+            } else {
+                app(EventChanges::class)->audit($currentEvent, $slot ? 'slot_updated' : 'slot_created', ['slot_id' => $s->id, 'previous' => $oldSlot, 'current' => $d + ['levels' => $ids]]);
+            }
         });
 
         return back()->with('status', __('cheft-rsvp::ui.saved'));
@@ -233,26 +257,32 @@ final class AdminController
         DB::transaction(function () use ($event, $slot): void {
             Event::query()->lockForUpdate()->findOrFail($event->id);
             $record = Slot::query()->where('event_id', $event->id)->lockForUpdate()->findOrFail($slot->id);
-            if ($record->has_booking_history || $record->reserved || $record->invitations()->exists() || $record->checkins()->exists()) {
+            if ($record->has_booking_history || $record->reserved || $record->invitations()->exists() || $record->checkins()->exists() || ReceptionEntry::where('slot_id', $record->id)->exists()) {
                 Reservations::fail('slot_delete_reserved');
             }
+            app(EventChanges::class)->audit($event, 'slot_deleted', $record->only(['id', 'starts_at', 'ends_at', 'capacity']));
             $record->delete();
         }, 3);
 
         return redirect()->route('rsvp.admin.show', $event)->with('status', __('cheft-rsvp::ui.saved'));
     }
 
-    public function guests(Request $request, Event $event): View
+    public function guests(Request $request, Event $event): View|StreamedResponse|JsonResponse
     {
+        $request->validate(['view' => ['nullable', Rule::in(['invitations', 'attendance'])]]);
+        if ($request->query('view') === 'attendance' || ! ($request->user()->can('rsvp.invite') && $request->user()->can('users.view'))) {
+            Gate::authorize('rsvp.report');
+
+            return $this->report($request, $event);
+        }
+        abort_unless($request->user()->can('rsvp.invite') && $request->user()->can('users.view'), 403);
         $data = $request->validate([
-            'q' => 'nullable|string|max:100',
-            'state' => ['nullable', Rule::in(['pending', 'launched', 'answered', 'missing_address', 'attention'])],
-            'club_level_id' => 'nullable|integer|exists:club_levels,id',
+            ...app(GuestDirectory::class)->filterRules(),
             'picker' => 'nullable|in:1',
             'guest_q' => 'nullable|string|max:100',
             'guest_club_level_id' => 'nullable|integer|exists:club_levels,id',
         ]);
-        $filters = array_intersect_key($data, array_flip(['q', 'state', 'club_level_id']));
+        $filters = array_intersect_key($data, array_flip(['q', 'state', 'club_level_id', 'club_level_ids', 'response']));
         $pickerFilters = ['q' => $data['guest_q'] ?? null, 'club_level_id' => $data['guest_club_level_id'] ?? null];
         if (isset($data['picker']) && ! array_key_exists('guest_q', $data) && ! array_key_exists('guest_club_level_id', $data)) {
             // Older picker URLs used the main filter names.
@@ -260,36 +290,26 @@ final class AdminController
             unset($filters['q'], $filters['club_level_id']);
         }
 
-        $query = $event->invitations()->with('guest.identityProfile', 'guest.postalAddresses', 'guest.clubMembership.level', 'messages.smsLog');
-        if (filled($filters['q'] ?? null)) {
-            $query->where(fn ($q) => $q->where('guest_name', 'like', '%'.$filters['q'].'%')->orWhere('mobile', 'like', '%'.$filters['q'].'%')->orWhereHas('guest', fn ($g) => $g->search($filters['q'])));
-        }
-        if (($filters['state'] ?? null) === 'pending') {
-            $query->whereNull('launched_at')->where('response', 'pending');
-        }
-        if (($filters['state'] ?? null) === 'launched') {
-            $query->whereNotNull('launched_at');
-        }
-        if (($filters['state'] ?? null) === 'answered') {
-            $query->where('response', '!=', 'pending');
-        }
-        if (($filters['state'] ?? null) === 'missing_address') {
-            $query->whereDoesntHave('guest.postalAddresses');
-        }
-        if (($filters['state'] ?? null) === 'attention') {
-            $query->whereHas('messages', fn ($q) => $q->whereIn('status', ['failed', 'uncertain'])->orWhereHas('smsLog', fn ($q) => $q->whereIn('status', ['failed', 'uncertain', 'unknown', 'undelivered'])));
-        }
-        if (! empty($filters['club_level_id'])) {
-            $query->whereHas('guest.clubMembership', fn ($q) => $q->where('club_level_id', $filters['club_level_id']));
-        }
-        $invitations = $query->orderBy('id')->paginate(50)->appends($filters);
+        $query = app(GuestDirectory::class)->query($event, $filters);
+        $invitations = $query->with('guest.postalAddresses')->orderBy('id')->paginate(50)
+            ->withPath(route('rsvp.admin.event.guests', $event, false))->appends($filters);
         $shipments = class_exists(Shipment::class) && Schema::hasTable('dispatch_shipments') ? Shipment::where('source_type', 'rsvp_invitation')->whereIn('source_id', $invitations->pluck('id'))->get()->keyBy('source_id') : collect();
+        $rowAudience = app(EventAudience::class)->forGuests($event, $invitations->pluck('guest_id')->filter()->all());
+        if ($request->boolean('guests_fragment')) {
+            return response()->json([
+                'rows' => view('cheft-rsvp::admin.invitation-rows', compact('event', 'invitations', 'shipments', 'rowAudience') + [
+                    'methodDefinitions' => app(InvitationMethods::class)->all(),
+                ])->render(),
+                'next' => $invitations->nextPageUrl(),
+                'total' => $invitations->total(),
+            ]);
+        }
         $counts = ['total' => $event->invitations()->count(), 'pending' => $event->invitations()->whereNull('launched_at')->where('response', 'pending')->count(), 'launched' => $event->invitations()->whereNotNull('launched_at')->count(), 'answered' => $event->invitations()->where('response', '!=', 'pending')->count()];
 
-
+        $summary = app(GuestDirectory::class)->summary($event);
         $candidates = $this->eligibleGuests($event, $pickerFilters)
-            ->with(['identityProfile', 'clubMembership.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')
-            ->appends($filters + [
+            ->with(['identityProfile', 'clubMembership.level', 'activePaidClubMemberships.level'])->orderBy('id')->paginate(50, ['*'], 'candidates_page')
+            ->withPath(route('rsvp.admin.event.guests', $event, false))->appends($filters + [
                 'page' => $invitations->currentPage(),
                 'picker' => 1,
                 'guest_q' => $pickerFilters['q'] ?? '',
@@ -297,21 +317,21 @@ final class AdminController
             ]);
         $clubLevels = app(CommunityFeatures::class)->club() ? ClubLevel::orderBy('position')->orderBy('id')->get() : collect();
 
-        return view('cheft-rsvp::admin.event-guests', compact('event', 'invitations', 'shipments', 'counts', 'candidates', 'clubLevels', 'filters', 'pickerFilters') + [
+        return view('cheft-rsvp::admin.event-guests', compact('event', 'invitations', 'shipments', 'rowAudience', 'counts', 'candidates', 'clubLevels', 'filters', 'pickerFilters', 'summary') + [
             'guestSelectionLimit' => self::EVENT_GUEST_SELECTION_LIMIT,
             'methodDefinitions' => app(InvitationMethods::class)->all(),
             'levels' => ClubLevel::where('is_active', true)->orderBy('position')->get(),
         ]);
     }
 
+    public function exportGuests(Request $request, Event $event, GuestDirectory $directory, GuestExcelExport $export): StreamedResponse
+    {
+        return $export->download($request->user(), $event, $request->validate($directory->filterRules()));
+    }
+
     private function eligibleGuests(Event $event, array $filters): Builder
     {
-        $level = $filters['club_level_id'] ?? null;
-
-        return GuestAccount::whereNotIn('id', Invitation::where('event_id', $event->id)->whereNotNull('guest_id')->select('guest_id'))
-            ->whereNull('restricted_at')->whereNotNull('mobile')->where('mobile', '<>', '')
-            ->search((string) ($filters['q'] ?? ''))
-            ->when($level !== null, fn ($query) => $query->whereHas('clubMembership', fn ($membership) => $membership->where('club_level_id', $level)));
+        return app(GuestInvitations::class)->candidates($event, $filters);
     }
 
     public function inviteMatching(Request $request, Event $event): JsonResponse
@@ -416,7 +436,7 @@ final class AdminController
 
     private function ensureCanAddGuests(Event $event, bool $fromEventPicker): void
     {
-        if (($fromEventPicker ? $event->status === 'closed' : $event->status !== 'published')
+        if (($fromEventPicker ? in_array($event->status, ['closed', 'cancelled'], true) : $event->status !== 'published')
             || $event->response_deadline?->isPast()) {
             Reservations::fail('event_closed');
         }
@@ -425,25 +445,8 @@ final class AdminController
     private function addGuestInvitations(Event $event, iterable $guests): int
     {
         $added = 0;
-        $reservations = app(Reservations::class);
         foreach ($guests as $guest) {
-            if (! $guest->mobile) {
-                Reservations::fail('guest_unavailable');
-            }
-
-            $invitation = Invitation::firstOrCreate(
-                ['event_id' => $event->id, 'guest_id' => $guest->id],
-                [
-                    'mobile' => $guest->mobile,
-                    'guest_name' => $guest->displayName(),
-                    'token' => $this->newInvitationToken(),
-                    'card_token' => Str::random(64),
-                    'code' => 'R'.strtoupper(bin2hex(random_bytes(6))),
-                ]
-            );
-
-            if ($invitation->wasRecentlyCreated) {
-                $reservations->audit($invitation, 'invited');
+            if (app(GuestInvitations::class)->add($event, $guest)->wasRecentlyCreated) {
                 $added++;
             }
         }
@@ -495,7 +498,9 @@ final class AdminController
         Request $r,
         Event $event
     ): View|StreamedResponse {
+        Gate::authorize('rsvp.report');
         $r->validate([
+            'slot_id' => 'nullable|integer',
             'q' => 'nullable|string|max:100',
             'response' => [
                 'nullable',
@@ -519,65 +524,12 @@ final class AdminController
             ],
         ]);
 
-        $query = $event->invitations()->with(
-            'slot',
-            'event',
-            'checkin',
-            'messages',
-            'guest'
-        );
-
-        if ($r->filled('q')) {
-            $query->where(function ($q) use ($r) {
-                $s = '%'.str_replace(
-                    ['%', '_'],
-                    ['\\%', '\\_'],
-                    $r->input('q')
-                ).'%';
-
-                $q->where('guest_name', 'like', $s)
-                    ->orWhere('mobile', 'like', $s)
-                    ->orWhere('code', 'like', $s);
-            });
-        }
-
-        if ($r->filled('response')) {
-            $query->where('response', $r->input('response'));
-        }
-
-        if ($r->input('attendance') === 'present') {
-            $query->whereHas('checkin');
-        } elseif ($r->input('attendance') === 'absent') {
-            $query->where('response', 'confirmed')
-                ->whereDoesntHave('checkin')
-                ->whereHas(
-                    'slot',
-                    fn ($q) => $q->where(
-                        'ends_at',
-                        '<',
-                        now()->subMinutes($event->late_minutes)
-                    )
-                );
-        } elseif ($r->filled('attendance')) {
-            $query->whereHas(
-                'checkin',
-                fn ($q) => $q->where(
-                    'timing',
-                    $r->input('attendance')
-                )
-            );
-        }
-
-        $summary = [
-            'invited' => $event->invitations()->count(),
-            'confirmed' => $event->invitations()
-                ->where('response', 'confirmed')
-                ->count(),
-            'present' => $event->invitations()
-                ->whereHas('checkin')
-                ->count(),
-            'reserved_people' => $event->slots()->sum('reserved'),
-        ];
+        $r->validate([
+            'verification_method' => ['nullable', Rule::in(['sms_otp', 'staff_code', 'unrecorded'])],
+            'rsvp_completion' => ['nullable', Rule::in(['with_rsvp', 'without_rsvp', 'unrecorded'])],
+        ]);
+        $query = app(GuestDirectory::class)->query($event, $r->only('q', 'response', 'attendance', 'slot_id', 'verification_method', 'rsvp_completion'));
+        $summary = app(GuestDirectory::class)->summary($event);
 
         if ($r->boolean('csv')) {
             return response()->streamDownload(
@@ -598,6 +550,11 @@ final class AdminController
                             'Attendance',
                             'Arrival UTC',
                             'Actual companions',
+                            'RSVP response at arrival',
+                            'Without RSVP',
+                            'Verification method',
+                            'Verified UTC',
+                            'Reception operator',
                         ],
                         ',',
                         '"',
@@ -616,6 +573,11 @@ final class AdminController
                             $i->checkin?->arrived_at
                                 ?->toIso8601String(),
                             $i->checkin?->companions,
+                            $i->checkin?->response_at_arrival,
+                            $i->checkin?->without_rsvp === null ? null : ($i->checkin->without_rsvp ? 'yes' : 'no'),
+                            $i->checkin?->verification_method,
+                            $i->checkin?->verified_at?->toIso8601String(),
+                            $i->checkin?->operator?->displayName(),
                         ];
 
                         $row = array_map(

@@ -15,12 +15,17 @@ class Message extends Model
 
     protected function casts(): array
     {
-        return ['sent_at' => 'immutable_datetime', 'available_at' => 'immutable_datetime', 'destination' => 'encrypted'];
+        return ['sent_at' => 'immutable_datetime', 'available_at' => 'immutable_datetime', 'destination' => 'encrypted', 'context' => 'encrypted:array', 'reservation_revision' => 'integer', 'event_revision' => 'integer'];
     }
 
     public function smsLog(): BelongsTo
     {
         return $this->belongsTo(SmsLog::class, 'sms_log_id');
+    }
+
+    public function recipient(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recipient_id');
     }
 
     public function actor(): BelongsTo

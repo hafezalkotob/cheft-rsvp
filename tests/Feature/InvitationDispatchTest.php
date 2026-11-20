@@ -17,10 +17,12 @@ use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Models\Message;
 use Hafezalkotob\CheftRsvp\Services\EventAudience;
 use Hafezalkotob\CheftRsvp\Services\InvitationDispatch;
+use Hafezalkotob\CheftRsvp\Services\Messages;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\Concerns\InteractsWithAccess;
 use Tests\TestCase;
 
@@ -110,7 +112,7 @@ class InvitationDispatchTest extends TestCase
         $e = $this->event();
         $a = $this->invitation($e);
         $b = $this->invitation($e);
-        $this->post(route('rsvp.admin.invitation.launch', $e), ['confirmed' => '1', 'invitation_ids' => [$a->id, $b->id], 'methods' => [$a->id => 'sms', $b->id => 'printed']])->assertSessionHasErrors('rsvp');
+        $this->post(route('rsvp.admin.invitation.launch', $e), ['confirmed' => '1', 'invitation_ids' => [$a->id, $b->id], 'methods' => [$a->id => 'sms', $b->id => 'printed']])->assertSessionHasErrors('rsvp', null, 'rsvpGuests');
         $this->assertDatabaseCount('rsvp_messages', 0);
         $this->assertNull($a->fresh()->launched_at);
     }
@@ -119,7 +121,7 @@ class InvitationDispatchTest extends TestCase
     {
         $e = $this->event();
         $i = $this->invitation($this->event());
-        $this->post(route('rsvp.admin.invitation.launch', $e), ['invitation_ids' => [$i->id]])->assertSessionHasErrors('confirmed');
+        $this->post(route('rsvp.admin.invitation.launch', $e), ['invitation_ids' => [$i->id]])->assertSessionHasErrors('confirmed', null, 'rsvpGuests');
         $this->post(route('rsvp.admin.invitation.launch', $e), ['confirmed' => '1', 'invitation_ids' => [$i->id]])->assertNotFound();
         $this->assertDatabaseCount('rsvp_messages', 0);
     }
@@ -271,7 +273,7 @@ class InvitationDispatchTest extends TestCase
         $this->deliver($shipment, 'retry', 'Correct mistaken delivery');
         $this->deliver($shipment);
         $this->assertDatabaseCount('rsvp_messages', 1);
-        $resend = app(\Hafezalkotob\CheftRsvp\Services\Messages::class)->resend($original, (string) Str::uuid(), true);
+        $resend = app(Messages::class)->resend($original, (string) Str::uuid(), true);
         $this->assertSame($shipment->fresh()->revision, $resend->shipment_revision);
         (new SendMessage($resend->id))->handle(app(Sms::class));
         $this->assertSame('sent', $resend->fresh()->status);
@@ -283,13 +285,13 @@ class InvitationDispatchTest extends TestCase
         $invitation = $this->invitation($this->event());
         $sms = $invitation->messages()->create(['kind' => 'digital_invitation', 'channel' => 'sms', 'status' => 'failed']);
         $email = $invitation->messages()->create(['kind' => 'digital_invitation', 'channel' => 'email', 'status' => 'queued']);
-        $service = app(\Hafezalkotob\CheftRsvp\Services\Messages::class);
+        $service = app(Messages::class);
         $key = (string) Str::uuid();
         $resend = $service->resend($sms, $key, true);
         $this->assertSame('queued', $resend->fresh()->status);
         $this->assertSame('queued', $email->fresh()->status);
         $this->assertSame($resend->id, $service->resend($sms, $key, true)->id);
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->expectException(ValidationException::class);
         $service->resend($sms, (string) Str::uuid(), true);
     }
 
@@ -300,8 +302,7 @@ class InvitationDispatchTest extends TestCase
         $original = Message::firstOrFail();
         $original->update(['status' => 'failed']);
         $this->deliver($shipment, 'retry', 'Not actually delivered');
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        app(\Hafezalkotob\CheftRsvp\Services\Messages::class)->resend($original, (string) Str::uuid(), true);
+        $this->expectException(ValidationException::class);
+        app(Messages::class)->resend($original, (string) Str::uuid(), true);
     }
-
 }

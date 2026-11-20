@@ -2,13 +2,19 @@
 
 namespace Hafezalkotob\CheftRsvp\Cheft;
 
-use App\Models\Role;
 use App\Support\SettingsTabData;
+use Hafezalkotob\CheftRsvp\Services\Reception;
+use Hafezalkotob\CheftRsvp\Services\ReceptionPolicy;
 
 final class SettingsData implements SettingsTabData
 {
     public function forSettingsPage(): array
     {
-        return ['rsvpRoles' => Role::with('permissions')->get()];
+        $policy = app(ReceptionPolicy::class);
+
+        return ['allowStaffCode' => $policy->staffCodeEnabled(), 'allowWithoutRsvp' => $policy->withoutRsvpEnabled(),
+            'hasCustomReceptionCode' => $policy->hasCustomCode(),
+            'enforceReceptionWindow' => app(Reception::class)->enforcesWindow(),
+            'enforceReceptionCompanionLimit' => app(Reception::class)->enforcesCompanionLimit()];
     }
 }

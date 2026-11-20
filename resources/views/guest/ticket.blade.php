@@ -17,25 +17,33 @@
     </header>
     <article class="rsvp-ticket" id="rsvp-ticket">
         <div class="rsvp-ticket-details">
-            <strong>{{ $invitation->companions > 0 ? __('cheft-rsvp::ui.ticket_holder_with_companions', ['name' => $invitation->guest->salutationName()]) : $invitation->guest->salutationName() }}</strong>
+            <span class="rsvp-eyebrow">{{ __('cheft-rsvp::ui.ticket_holder_label') }}</span>
+            <strong class="rsvp-ticket-holder">{{ $invitation->companions > 0 ? __('cheft-rsvp::ui.ticket_holder_with_companions', ['name' => $invitation->guest->salutationName()]) : $invitation->guest->salutationName() }}</strong>
 
-            <p class="rsvp-ticket-slot">{{ $invitation->slot?->label() }}</p>
-            <p class="rsvp-ticket-venue">{{ $invitation->event->venue }}</p>
+            <p class="rsvp-ticket-slot"><x-ui.icon name="clock" /><span>{{ $invitation->slot?->label() }}</span></p>
+            <p class="rsvp-ticket-venue"><x-ui.icon name="location" /><span>{{ $invitation->event->venue }}</span></p>
             @if ($invitation->companions > 0)
                 <p class="rsvp-ticket-print-companions" hidden>{{ trans_choice('cheft-rsvp::ui.ticket_print_companions', $invitation->companions) }}</p>
             @endif
 
+        </div>
+
+        <div class="rsvp-ticket-entry">
+            <span class="rsvp-eyebrow">{{ __('cheft-rsvp::ui.ticket_code_label') }}</span>
             <bdi class="rsvp-code" dir="ltr">
                 {{ $invitation->code }}
             </bdi>
         </div>
 
-        <img
-            src="{{ route('rsvp.guest.qr', $invitation->token) }}"
-            width="280"
-            height="280"
-            alt="{{ __('cheft-rsvp::ui.qr') }}"
-        >
+        <div class="rsvp-ticket-scan">
+            <img
+                src="{{ route('rsvp.guest.qr', $invitation->token) }}"
+                width="280"
+                height="280"
+                alt="{{ __('cheft-rsvp::ui.qr') }}"
+            >
+        </div>
+        <p class="rsvp-ticket-scan-hint">{{ __('cheft-rsvp::ui.ticket_scan_hint') }}</p>
     </article>
 
     @if($verified)

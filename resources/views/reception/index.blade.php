@@ -1,43 +1,19 @@
-@extends('cheft-rsvp::layouts.panel')
+@extends('cheft-rsvp::layouts.guest')
+
+@section('guest-page-class', 'rsvp-response-page rsvp-reception-page')
 
 @section('title', __('cheft-rsvp::ui.reception'))
 
 @section('rsvp-content')
-    <x-ui.page
-        :title="__('cheft-rsvp::ui.reception')"
-        :description="__('cheft-rsvp::ui.reception_intro')"
-        class="rsvp-reception"
-    >
+    <section class="ui-page rsvp-response-card" aria-labelledby="rsvp-event-heading">
+        <div class="ui-page-content">
         <form
             method="POST"
-            action="{{ route('rsvp.reception.lookup') }}"
+            action="{{ route('rsvp.reception.lookup', $event) }}"
             id="rsvp-lookup"
             class="rsvp-reception-form"
         >
             @csrf
-
-            <x-ui.select
-                id="event_id"
-                name="event_id"
-                :label="__('cheft-rsvp::ui.event')"
-                required
-            >
-                <option value="">
-                    {{ __('cheft-rsvp::ui.choose') }}
-                </option>
-
-                @foreach ($events as $event)
-                    <option
-                        value="{{ $event->id }}"
-                        @selected(
-                            is_scalar(old('event_id'))
-                            && (string) old('event_id') === (string) $event->id
-                        )
-                    >
-                        {{ $event->title }}
-                    </option>
-                @endforeach
-            </x-ui.select>
 
             <div class="rsvp-camera">
                 <video id="rsvp-video" playsinline muted hidden></video>
@@ -88,37 +64,16 @@
                 <x-ui.button type="submit">
                     {{ __('cheft-rsvp::ui.send_otp') }}
                 </x-ui.button>
+                @if(app(\Hafezalkotob\CheftRsvp\Services\ReceptionPolicy::class)->staffCodeEnabled())
+                <x-ui.button type="submit" name="staff_verification" value="1" variant="secondary">
+                    {{ __('cheft-rsvp::ui.continue_with_staff_code') }}
+                </x-ui.button>
+                @endif
             </div>
 
-            @can('rsvp.override')
-                <details class="rsvp-spaced">
-                    <summary>
-                        {{ __('cheft-rsvp::ui.supervisor_exception') }}
-                    </summary>
-
-                    <p>{{ __('cheft-rsvp::ui.bypass_hint') }}</p>
-
-                    <x-ui.textarea
-                        id="reason"
-                        name="reason"
-                        :label="__('cheft-rsvp::ui.reason')"
-                        maxlength="1000"
-                    />
-
-                    <div class="ui-form-actions rsvp-exception-actions">
-                        <x-ui.button
-                            type="submit"
-                            variant="secondary"
-                            name="bypass"
-                            value="1"
-                        >
-                            {{ __('cheft-rsvp::ui.bypass') }}
-                        </x-ui.button>
-                    </div>
-                </details>
-            @endcan
         </form>
-    </x-ui.page>
+        </div>
+    </section>
 @endsection
 
 @push('scripts')

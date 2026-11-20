@@ -1,10 +1,14 @@
 @extends('cheft-rsvp::layouts.panel')
 
-@section('title', $event->title.' — '.__('cheft-rsvp::ui.report'))
+@section('title', __('cheft-rsvp::ui.manage_guests'))
 
 @section('rsvp-content')
-    <x-ui.page :title="$event->title.' — '.__('cheft-rsvp::ui.report')">
+    <x-ui.page :title="__('cheft-rsvp::ui.manage_guests')" :description="$event->title">
+        <x-slot:navigation>@include('cheft-rsvp::admin.invitation-navigation', ['directoryView' => 'attendance'])</x-slot:navigation>
         <x-slot:actions>
+            @if(auth()->user()->can('rsvp.invite') && auth()->user()->can('users.view'))
+                <x-ui.button variant="secondary" data-ui-dialog-open="rsvp-followup">{{ __('cheft-rsvp::ui.followup') }}</x-ui.button>
+            @endif
             <x-ui.button
                 :href="request()->fullUrlWithQuery(['csv' => 1])"
                 variant="secondary"
@@ -13,21 +17,15 @@
             </x-ui.button>
         </x-slot:actions>
 
-        <div class="rsvp-grid">
-            @foreach ($summary as $key => $value)
-                <div class="rsvp-stat">
-                    <span>{{ __('cheft-rsvp::ui.'.$key) }}</span>
-                    <strong>{{ $value }}</strong>
-                </div>
-            @endforeach
-        </div>
+        @include('cheft-rsvp::admin.workspace-summary')
 
         <form
             class="rsvp-report-filters ui-form-toolbar ui-filter-bar"
             data-ui-ajax-filter data-ui-ajax-target="#rsvp-report-results"
             method="GET"
-            action="{{ route('rsvp.admin.report', $event) }}"
+            action="{{ route('rsvp.admin.event.guests', $event) }}"
         >
+            <input type="hidden" name="view" value="attendance">
             <x-ui.input
                 id="rsvp-report-search"
                 name="q"
@@ -41,6 +39,8 @@
             @foreach ([
                 'response' => ['pending', 'confirmed', 'declined', 'cancelled'],
                 'attendance' => ['present', 'absent', 'early', 'on_time', 'late', 'unreserved'],
+                'rsvp_completion' => ['with_rsvp', 'without_rsvp', 'unrecorded'],
+                'verification_method' => ['sms_otp', 'staff_code', 'unrecorded'],
             ] as $field => $values)
                 <x-ui.select
                     :id="'rsvp-report-'.$field"
@@ -56,12 +56,16 @@
                             value="{{ $value }}"
                             @selected(request($field) === $value)
                         >
-                            {{ __('cheft-rsvp::ui.'.$value) }}
+                            {{ __('cheft-rsvp::ui.'.($field === 'verification_method' ? 'verification_' : '').$value) }}
                         </option>
                     @endforeach
                 </x-ui.select>
             @endforeach
 
+            <x-ui.select name="slot_id" :label="__('cheft-rsvp::ui.slot')">
+                <option value="">{{ __('cheft-rsvp::ui.all') }}</option>
+                @foreach($event->slots as $slot)<option value="{{ $slot->id }}" @selected((string)request('slot_id') === (string)$slot->id)>{{ $slot->label() }}</option>@endforeach
+            </x-ui.select>
             <x-ui.filter-submit />
         </form>
 
@@ -75,6 +79,8 @@
                         'slot',
                         'companions',
                         'attendance',
+                        'rsvp_completion',
+                        'verification_method',
                         'sms',
                         'actions',
                     ] as $field)
@@ -123,34 +129,48 @@
                     </td>
 
                     <td>
+                        @if ($invitation->checkin)
+                            <x-ui.badge :variant="$invitation->checkin->without_rsvp ? 'warning' : 'info'">
+                                {{ __('cheft-rsvp::ui.'.($invitation->checkin->without_rsvp === null ? 'unrecorded' : ($invitation->checkin->without_rsvp ? 'without_rsvp' : 'with_rsvp'))) }}
+                            </x-ui.badge>
+                        @else
+                            —
+                        @endif
+                    </td>
+
+                    <td>
+                        @if ($invitation->checkin)
+                            {{ __('cheft-rsvp::ui.verification_'.($invitation->checkin->verification_method ?? 'unrecorded')) }}
+                            <br>
+                            {{ __('cheft-rsvp::ui.reception_operator') }}: {{ $invitation->checkin->operator?->displayName() ?? '—' }}
+                            <br>
+                            <bdi dir="ltr">{{ app(\App\Support\DatePresenter::class)->dateTime($invitation->checkin->verified_at) }}</bdi>
+                        @else
+                            —
+                        @endif
+                    </td>
+
+                    <td>
                         @foreach ($invitation->messages->take(3) as $message)
                             <div>
                                 {{ __('cheft-rsvp::ui.'.$message->kind) }}:
-                                {{ __('cheft-rsvp::ui.'.$message->status) }}
+                                {{ $message->smsLog ? __('sms.statuses.'.$message->deliveryStatus()) : __('cheft-rsvp::ui.'.$message->status) }}
                             </div>
                         @endforeach
                     </td>
 
                     <td>
                         <x-ui.row-actions>
-                            @can('rsvp.invite')
-                                <form
-                                    method="POST"
-                                    action="{{ route('rsvp.admin.resend', $invitation) }}"
-                                >
-                                    @csrf
+                            @if(app(\App\Services\Accounts\ActivityHistory::class)->canView(auth()->user()))
+                            <x-ui.row-action icon="eye" :href="route('rsvp.admin.invitation.history', [$event, $invitation])">{{ __('cheft-rsvp::ui.history') }}</x-ui.row-action>
+                            @endif
 
-                                    <x-ui.row-action type="submit" icon="send">
-                                        {{ __('cheft-rsvp::ui.resend') }}
-                                    </x-ui.row-action>
-                                </form>
-                            @endcan
                         </x-ui.row-actions>
                     </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7">
+                    <td colspan="9">
                         {{ __('cheft-rsvp::ui.empty') }}
                     </td>
                 </tr>
@@ -164,4 +184,5 @@
         <x-ui.pagination :paginator="$invitations" />
         </div>
     </x-ui.page>
+    @include('cheft-rsvp::admin.followup-dialog')
 @endsection

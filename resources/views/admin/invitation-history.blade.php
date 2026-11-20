@@ -19,6 +19,7 @@
         <x-ui.edit-errors />
         <p class="field-hint">{{ __('cheft-rsvp::ui.history_hint') }}</p>
 
+        @include('cheft-rsvp::admin.timeline')
         @if ($shipment)
             <h2 class="ui-detail-heading">{{ __('cheft-rsvp::ui.printed') }}</h2>
             <x-ui.detail-list>
@@ -140,15 +141,15 @@
                 @endforeach
 
                 <div class="ui-form-actions">
-                    @if ($m->smsLog)
+                    @if ($canManageInvitations && $m->smsLog)
                         <form method="POST" action="{{ route('rsvp.admin.invitation.sync', [$event, $invitation, $m]) }}">
                             @csrf
                             <x-ui.button type="submit" variant="secondary">{{ __('cheft-rsvp::ui.refresh_delivery') }}</x-ui.button>
                         </form>
                     @endif
-                    @if ($m->id === ($retryableConfirmationId ?? null) || ($invitation->response === 'pending'
+                    @if ($canManageInvitations && ($m->id === ($retryableConfirmationId ?? null) || ($invitation->response === 'pending'
                         && ! in_array($m->status, ['queued', 'sending'], true)
-                        && in_array($m->kind, ['invitation', 'notice_invitation', 'digital_invitation', 'printed_delivery'], true)))
+                        && in_array($m->kind, ['invitation', 'notice_invitation', 'digital_invitation', 'printed_delivery'], true))))
                         <form method="POST" action="{{ route('rsvp.admin.invitation.message.resend', [$event, $invitation, $m]) }}" class="ui-form-stack">
                             @csrf
                             <input type="hidden" name="request_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">

@@ -2,11 +2,14 @@
 
 namespace Hafezalkotob\CheftRsvp\Http\Controllers;
 
+use App\Services\PanelPreview\PreviewContext;
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\SvgWriter;
 use Hafezalkotob\CheftRsvp\Cheft\InvitationsTab;
+use Hafezalkotob\CheftRsvp\Cheft\UpgradeOptions;
 use Hafezalkotob\CheftRsvp\Models\Invitation;
 use Hafezalkotob\CheftRsvp\Services\CompanionDetails;
+use Hafezalkotob\CheftRsvp\Services\EventAudience;
 use Hafezalkotob\CheftRsvp\Services\Reservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -64,7 +67,10 @@ final class GuestController
                 $user->mobile
             );
 
-        $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(\Hafezalkotob\CheftRsvp\Services\EventAudience::class)->allows($invitation->event, (int) $invitation->guest_id));
+        if ($verified && ! app(PreviewContext::class)->active()) {
+            $invitation->audits()->firstOrCreate(['action' => 'invitation_opened'], ['actor_id' => $user->id, 'data' => []]);
+        }
+        $levelAllowed = $verified && ($invitation->response === 'confirmed' || app(EventAudience::class)->allows($invitation->event, (int) $invitation->guest_id));
         $cardOnly = $user === null && $invitation->response === 'confirmed';
         $answered = $invitation->response !== 'pending';
         $step = 1;
@@ -105,6 +111,7 @@ final class GuestController
         return view('cheft-rsvp::guest.show', [
             'invitation' => $invitation,
             'cardOnly' => $cardOnly,
+            'upgradeParameters' => $verified ? app(UpgradeOptions::class)->forEvent($invitation->event, $user) : null,
             'verified' => $verified, 'levelAllowed' => $levelAllowed,
             'answered' => $answered, 'editing' => $editing, 'step' => $step, 'companions' => $companions, 'editable' => $editable, 'canCancel' => $canCancel, 'cancelUntil' => $cancelUntil,
             'guestRows' => $guestRows ?? [], 'hasCompanions' => $hasCompanions ?? false,
