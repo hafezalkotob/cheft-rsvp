@@ -28,7 +28,7 @@ use Hafezalkotob\CheftRsvp\Models\Slot;
 use Hafezalkotob\CheftRsvp\Services\InvitationDispatch;
 use Hafezalkotob\CheftRsvp\Services\InvitationMethods;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Foundation\Exceptions\Handler;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
@@ -41,8 +41,8 @@ final class RsvpServiceProvider extends ServiceProvider
 
     public function register(): void
     {
-        $this->app->afterResolving(ExceptionHandler::class,
-            fn ($handler) => $handler->dontFlash(['reception_staff_code']));
+        $this->app->afterResolving(Handler::class,
+            fn (Handler $handler) => $handler->dontFlash(['reception_staff_code']));
         $this->callAfterResolving('events', fn ($events) => $events->listen(CollectSmsHealth::class, [Cheft\SmsHealth::class, 'handle']));
         $this->mergeConfigFrom(__DIR__.'/../config/cheft-rsvp.php', 'cheft-rsvp');
         config(['queue.worker_queues' => array_values(array_unique([
